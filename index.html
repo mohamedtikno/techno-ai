@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>تكنو — مساعدك الذكي</title>
+<meta name="theme-color" content="#0b1210">
+<style>
+  :root{
+    --bg:#0b1210;
+    --surface:#13201c;
+    --surface-2:#182a25;
+    --line:#223831;
+    --accent:#2fd6a8;
+    --accent-soft:#1c4d40;
+    --text:#eaf5f0;
+    --muted:#8fada2;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:radial-gradient(1000px 520px at 50% -160px, #123a30 0%, var(--bg) 60%) no-repeat, var(--bg);
+    color:var(--text);
+    font-family:"Segoe UI", Tahoma, "Noto Kufi Arabic", system-ui, -apple-system, sans-serif;
+    display:flex;
+    flex-direction:column;
+    min-height:100dvh;
+  }
+  header{
+    padding:18px 18px 12px;
+    display:flex;
+    align-items:center;
+    gap:12px;
+    border-bottom:1px solid var(--line);
+  }
+  .logo{
+    width:42px;height:42px;border-radius:14px;
+    background:linear-gradient(145deg,var(--accent),#1b9d7c);
+    display:grid;place-items:center;
+    color:#062018;font-weight:800;font-size:20px;
+  }
+  header h1{font-size:20px;margin:0}
+  header p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+
+  main{
+    flex:1;
+    overflow-y:auto;
+    padding:18px;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    scroll-behavior:smooth;
+  }
+  .row{display:flex}
+  .row.me{justify-content:flex-start}
+  .row.ai{justify-content:flex-end}
+  .bubble{
+    max-width:86%;
+    padding:12px 14px;
+    border-radius:18px;
+    line-height:1.85;
+    font-size:15px;
+    white-space:pre-wrap;
+    word-wrap:break-word;
+    border:1px solid transparent;
+  }
+  .me .bubble{background:var(--surface-2);border-color:var(--line);border-bottom-right-radius:6px}
+  .ai .bubble{background:var(--accent-soft);border-color:#28695a;border-bottom-left-radius:6px}
+  .hello{
+    margin:auto;
+    text-align:center;
+    max-width:420px;
+    color:var(--muted);
+  }
+  .hello h2{color:var(--text);font-size:22px;margin:0 0 8px}
+  .hello p{margin:0;line-height:1.9;font-size:14px}
+
+  form{
+    display:flex;
+    gap:8px;
+    padding:12px 14px calc(12px + env(safe-area-inset-bottom));
+    background:var(--surface);
+    border-top:1px solid var(--line);
+  }
+  textarea{
+    flex:1;
+    resize:none;
+    max-height:130px;
+    min-height:48px;
+    padding:13px 14px;
+    border-radius:16px;
+    border:1px solid var(--line);
+    background:var(--bg);
+    color:var(--text);
+    font:inherit;
+    font-size:15px;
+    outline:none;
+  }
+  textarea:focus{border-color:var(--accent)}
+  button{
+    width:48px;height:48px;
+    border:0;border-radius:16px;
+    background:var(--accent);
+    color:#062018;
+    font-size:18px;
+    font-weight:700;
+    cursor:pointer;
+    align-self:flex-end;
+  }
+  button:disabled{opacity:.45;cursor:default}
+  .typing{display:flex;gap:5px;padding:4px 2px}
+  .typing i{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:b 1s infinite}
+  .typing i:nth-child(2){animation-delay:.15s}
+  .typing i:nth-child(3){animation-delay:.3s}
+  @keyframes b{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+  .err{color:#ffb4a8;font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">ت</div>
+  <div>
+    <h1>تكنو</h1>
+    <p>مساعدك الذكي</p>
+  </div>
+</header>
+
+<main id="chat">
+  <div class="hello" id="hello">
+    <h2>إزيك، أنا تكنو</h2>
+    <p>اسألني أي حاجة: شرح، كتابة، ترتيب أفكار، كود، أو ترجمة.</p>
+  </div>
+</main>
+
+<form id="form">
+  <textarea id="input" rows="1" placeholder="اكتب رسالتك…" enterkeyhint="send"></textarea>
+  <button id="send" type="submit" aria-label="إرسال">↑</button>
+</form>
+
+<script>
+(function () {
+  var STORE = "techno-chat-v1";
+  var chat = document.getElementById("chat");
+  var hello = document.getElementById("hello");
+  var form = document.getElementById("form");
+  var input = document.getElementById("input");
+  var sendBtn = document.getElementById("send");
+  var history = [];
+
+  try {
+    var saved = JSON.parse(localStorage.getItem(STORE) || "[]");
+    if (Array.isArray(saved)) history = saved;
+  } catch (e) {}
+
+  function render() {
+    if (history.length) hello.style.display = "none";
+    chat.querySelectorAll(".row").forEach(function (n) { n.remove(); });
+    history.forEach(function (m) { addBubble(m.role, m.text); });
+    scrollDown();
+  }
+
+  function addBubble(role, text) {
+    var row = document.createElement("div");
+    row.className = "row " + (role === "assistant" ? "ai" : "me");
+    var b = document.createElement("div");
+    b.className = "bubble";
+    b.textContent = text;
+    row.appendChild(b);
+    chat.appendChild(row);
+    return row;
+  }
+
+  function scrollDown() {
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify(history.slice(-40))); } catch (e) {}
+  }
+
+  function typing(on) {
+    var old = document.getElementById("typing");
+    if (old) old.remove();
+    if (!on) return;
+    hello.style.display = "none";
+    var row = document.createElement("div");
+    row.className = "row ai";
+    row.id = "typing";
+    row.innerHTML = '<div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div>';
+    chat.appendChild(row);
+    scrollDown();
+  }
+
+  function errorLine(text) {
+    var p = document.createElement("div");
+    p.className = "err";
+    p.textContent = text;
+    chat.appendChild(p);
+    scrollDown();
+  }
+
+  function grow() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 130) + "px";
+  }
+
+  input.addEventListener("input", grow);
+
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  form.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var text = input.value.trim();
+    if (!text) return;
+
+    input.value = "";
+    grow();
+    history.push({ role: "user", text: text });
+    render();
+    save();
+
+    sendBtn.disabled = true;
+    typing(true);
+
+    try {
+      var r = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history.slice(-20) })
+      });
+      var data = await r.json().catch(function () { return {}; });
+      typing(false);
+
+      if (!r.ok || !data.reply) {
+        errorLine(data.error || "مش عارف أرد دلوقتي، جرّب تاني");
+      } else {
+        history.push({ role: "assistant", text: data.reply });
+        render();
+        save();
+      }
+    } catch (err) {
+      typing(false);
+      errorLine("النت قطع أو السيرفر مش راد، جرّب تاني");
+    } finally {
+      sendBtn.disabled = false;
+      input.focus();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
