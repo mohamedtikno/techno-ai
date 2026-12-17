@@ -1,7 +1,7 @@
 // تكنو — service worker بسيط: كاش للواجهة والأصول الثابتة، ومن غير أي كاش للشات.
 // لو غيّرت index.html أو الأيقونات، غيّر رقم النسخة تحت عشان التحديث يوصل للناس.
 
-const VERSION = 'techno-v4';
+const VERSION = 'techno-v7';
 const SHELL = [
   '/',
   '/index.html',
@@ -44,8 +44,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(VERSION).then((cache) => cache.put('/index.html', copy));
+          if (url.pathname === '/' || url.pathname === '/index.html') {
+            const copy = response.clone();
+            caches.open(VERSION).then((cache) => cache.put('/index.html', copy));
+          }
           return response;
         })
         .catch(() => caches.match('/index.html'))

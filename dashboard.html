@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>تكنو — لوحة المتابعة</title>
+<meta name="theme-color" content="#0b1210">
+<style>
+  :root{
+    --bg:#0b1210;--surface:#13201c;--surface-2:#182a25;--line:#223831;
+    --accent:#2fd6a8;--text:#eaf5f0;--muted:#8fada2;--warn:#ffb4a8;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100dvh;background:var(--bg);color:var(--text);
+    font-family:"Segoe UI", Tahoma, "Noto Kufi Arabic", system-ui, -apple-system, sans-serif;
+  }
+  header{
+    display:flex;align-items:center;gap:12px;padding:18px;
+    border-bottom:1px solid var(--line);
+  }
+  .logo{
+    width:42px;height:42px;border-radius:14px;
+    background:linear-gradient(145deg,var(--accent),#1b9d7c);
+    display:grid;place-items:center;color:#062018;font-weight:800;font-size:20px;
+  }
+  header h1{font-size:19px;margin:0}
+  header p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+  .grow{flex:1}
+  main{padding:16px;max-width:980px;margin:0 auto}
+  .card{
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    padding:16px;margin-bottom:14px;
+  }
+  .card h2{font-size:16px;margin:0 0 10px}
+  .note{font-size:13px;color:var(--muted);line-height:1.8;margin:0 0 10px}
+  input{
+    width:100%;height:44px;border-radius:12px;border:1px solid var(--line);
+    background:var(--bg);color:var(--text);padding:0 12px;font:inherit;font-size:15px;
+    margin-bottom:8px;
+  }
+  button{
+    height:42px;padding:0 16px;border:0;border-radius:12px;
+    background:var(--accent);color:#062018;font:inherit;font-weight:700;font-size:14px;
+    cursor:pointer;
+  }
+  button:disabled{opacity:.5;cursor:default}
+  button.ghost{background:var(--surface-2);border:1px solid var(--line);color:var(--text);font-weight:600}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .msg{font-size:13px;color:var(--accent);min-height:20px;margin:8px 0 0}
+  .msg.bad{color:var(--warn)}
+  .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+  .stat{
+    background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:14px;
+  }
+  .stat strong{display:block;font-size:26px;color:var(--accent)}
+  .stat span{font-size:13px;color:var(--muted)}
+  .table-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  th{color:var(--muted);font-weight:600}
+  .muted{color:var(--muted)}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">ت</div>
+  <div class="grow">
+    <h1>تكنو — لوحة المتابعة</h1>
+    <p>ملخص المستخدمين والمحادثات — لصاحب الحساب بس</p>
+  </div>
+  <button id="logoutBtn" class="ghost" type="button" hidden>خروج</button>
+</header>
+
+<main>
+  <section id="loginCard" class="card">
+    <h2>سجّل دخولك</h2>
+    <p class="note">ادخل بنفس بريد الحساب اللي في <b>ADMIN_EMAIL</b> (أو ابعتلنفسك لينك دخول). الصفحة دي مش بتظهر لحد تاني.</p>
+    <input id="email" type="email" placeholder="البريد الإلكتروني" autocomplete="email" dir="ltr">
+    <input id="password" type="password" placeholder="كلمة السر" autocomplete="current-password" dir="ltr">
+    <div class="row">
+      <button id="loginBtn" type="button">دخول</button>
+      <button id="magicBtn" class="ghost" type="button">ابعثلي لينك دخول</button>
+      <a href="/" style="color:var(--muted);font-size:13px">رجوع للشات</a>
+    </div>
+    <p id="loginMsg" class="msg"></p>
+  </section>
+
+  <section id="deniedCard" class="card" hidden>
+    <h2>الصفحة دي لصاحب الحساب بس</h2>
+    <p class="note">الحساب اللي داخل دلوقتي مش بريد المالك (<b>ADMIN_EMAIL</b>). سجّل خروج وادخل بحساب المالك أو رجع للشات.</p>
+    <div class="row">
+      <button id="deniedLogoutBtn" class="ghost" type="button">خروج</button>
+      <a href="/" style="color:var(--muted);font-size:13px">رجوع للشات</a>
+    </div>
+  </section>
+
+  <section id="dash" hidden>
+    <div class="card">
+      <h2>نظرة عامة</h2>
+      <div class="totals">
+        <div class="stat"><strong id="statUsers">0</strong><span>مستخدمين</span></div>
+        <div class="stat"><strong id="statChats">0</strong><span>محادثات</span></div>
+        <div class="stat"><strong id="statMessages">0</strong><span>رسائل</span></div>
+        <div class="stat"><strong id="statLast" style="font-size:15px">—</strong><span>آخر نشاط</span></div>
+      </div>
+      <p id="dashMsg" class="msg"></p>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <h2 style="margin:0">المستخدمين</h2>
+        <button id="reloadBtn" class="ghost" type="button">تحديث</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>البريد</th><th>الاسم</th><th>محادثات</th><th>رسائل</th><th>آخر نشاط</th></tr>
+          </thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+      <p id="emptyUsers" class="note" hidden>لسه مفيش مستخدمين مسجلين.</p>
+    </div>
+  </section>
+</main>
+
+<!-- supabase-js من CDN (نفس المكتبة اللي في index.html) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function () {
+  "use strict";
+
+  // إعدادات Supabase العامة — المفتاح ده publishable وآمن يشارك علنًا في الواجهة.
+  // ممنوع تحط هنا service role key أو أي مفتاح سري؛ ده مكانه متغيرات بيئة Vercel بس.
+  var SUPABASE_URL = "https://epiglfvnyfbkotdozukm.supabase.co";
+  var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_pajTxpD3T0tAYPnt5POTfw_xb0i5nDi";
+
+  var loginCard = document.getElementById("loginCard");
+  var deniedCard = document.getElementById("deniedCard");
+  var dash = document.getElementById("dash");
+  var loginBtn = document.getElementById("loginBtn");
+  var magicBtn = document.getElementById("magicBtn");
+  var logoutBtn = document.getElementById("logoutBtn");
+  var deniedLogoutBtn = document.getElementById("deniedLogoutBtn");
+  var reloadBtn = document.getElementById("reloadBtn");
+  var loginMsg = document.getElementById("loginMsg");
+  var dashMsg = document.getElementById("dashMsg");
+  var usersBody = document.getElementById("usersBody");
+  var emptyUsers = document.getElementById("emptyUsers");
+
+  var sb = null;
+  if (window.supabase && typeof window.supabase.createClient === "function") {
+    try {
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+    } catch (e) { sb = null; }
+  }
+
+  function setMsg(el, text, bad) {
+    if (!el) return;
+    el.textContent = text || "";
+    el.className = "msg" + (bad ? " bad" : "");
+  }
+
+  function show(id) {
+    if (loginCard) loginCard.hidden = id !== "login";
+    if (deniedCard) deniedCard.hidden = id !== "denied";
+    if (dash) dash.hidden = id !== "dash";
+    if (logoutBtn) logoutBtn.hidden = id === "login";
+  }
+
+  function formatTime(iso) {
+    if (!iso) return "—";
+    try {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "—";
+      return d.toLocaleString("ar-EG", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    } catch (e) { return "—"; }
+  }
+
+  function renderUsers(list) {
+    if (!usersBody) return;
+    usersBody.innerHTML = "";
+    if (!Array.isArray(list) || !list.length) {
+      if (emptyUsers) emptyUsers.hidden = false;
+      return;
+    }
+    if (emptyUsers) emptyUsers.hidden = true;
+    list.forEach(function (u) {
+      var tr = document.createElement("tr");
+      var cells = [u.email || "—", u.name || "—", String(u.chats || 0), String(u.messages || 0), formatTime(u.lastActivity)];
+      cells.forEach(function (val, i) {
+        var td = document.createElement("td");
+        td.textContent = val;
+        if (i === 0) td.setAttribute("dir", "ltr");
+        if (i === 4) td.className = "muted";
+        tr.appendChild(td);
+      });
+      usersBody.appendChild(tr);
+    });
+  }
+
+  async function loadDashboard() {
+    if (!sb) {
+      setMsg(loginMsg, "مكتبة Supabase مش اتحمّلت — اتأكد من النت وجرّب تحديث الصفحة", true);
+      show("login");
+      return;
+    }
+    var sessionRes = await sb.auth.getSession();
+    var session = sessionRes && sessionRes.data ? sessionRes.data.session : null;
+    if (!session || !session.access_token) {
+      show("login");
+      return;
+    }
+    try {
+      var r = await fetch("/api/admin", {
+        method: "GET",
+        headers: { "Authorization": "Bearer " + session.access_token }
+      });
+      var data = await r.json().catch(function () { return {}; });
+      if (r.status === 401) {
+        setMsg(loginMsg, data.error || "الجلسة انتهت، سجّل دخولك تاني", true);
+        show("login");
+        return;
+      }
+      if (r.status === 403) {
+        show("denied");
+        return;
+      }
+      if (!r.ok || !data.ok) {
+        setMsg(loginMsg, data.error || "مش قادر أجيب الملخص دلوقتي", true);
+        show("login");
+        return;
+      }
+      show("dash");
+      var totals = data.totals || {};
+      document.getElementById("statUsers").textContent = String(totals.users || 0);
+      document.getElementById("statChats").textContent = String(totals.chats || 0);
+      document.getElementById("statMessages").textContent = String(totals.messages || 0);
+      document.getElementById("statLast").textContent = formatTime(data.lastActivity);
+      setMsg(dashMsg, "آخر تحديث: " + formatTime(data.generatedAt));
+      renderUsers(data.users || []);
+    } catch (e) {
+      setMsg(loginMsg, "النت قطع أو السيرفر مش راد، جرّب تاني", true);
+      show("login");
+    }
+  }
+
+  function emailValue() {
+    var el = document.getElementById("email");
+    return el ? String(el.value || "").trim() : "";
+  }
+  function passwordValue() {
+    var el = document.getElementById("password");
+    return el ? String(el.value || "") : "";
+  }
+
+  if (loginBtn) {
+    loginBtn.addEventListener("click", async function () {
+      if (!sb) { setMsg(loginMsg, "مكتبة Supabase مش اتحمّلت", true); return; }
+      var email = emailValue(), password = passwordValue();
+      if (!email || !password) { setMsg(loginMsg, "اكتب البريد وكلمة السر", true); return; }
+      loginBtn.disabled = true;
+      setMsg(loginMsg, "بيدخل…");
+      try {
+        var out = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (out.error) {
+          setMsg(loginMsg, "البريد أو كلمة السر مش صح", true);
+        } else {
+          setMsg(loginMsg, "");
+          await loadDashboard();
+        }
+      } catch (e) {
+        setMsg(loginMsg, "مش قادر أدخّلك دلوقتي، جرّب تاني", true);
+      }
+      loginBtn.disabled = false;
+    });
+  }
+
+  if (magicBtn) {
+    magicBtn.addEventListener("click", async function () {
+      if (!sb) { setMsg(loginMsg, "مكتبة Supabase مش اتحمّلت", true); return; }
+      var email = emailValue();
+      if (!email) { setMsg(loginMsg, "اكتب بريدك الأول", true); return; }
+      magicBtn.disabled = true;
+      try {
+        var out = await sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: window.location.origin + "/dashboard.html" } });
+        if (out.error) setMsg(loginMsg, "مش قادر أبعت اللينك: " + out.error.message, true);
+        else setMsg(loginMsg, "بعتنالك لينك دخول على بريدك — افتحه وهترجع هنا لوحدك");
+      } catch (e) {
+        setMsg(loginMsg, "مش قادر أبعت اللينك دلوقتي، جرّب تاني", true);
+      }
+      magicBtn.disabled = false;
+    });
+  }
+
+  async function doLogout() {
+    if (sb) { try { await sb.auth.signOut(); } catch (e) {} }
+    setMsg(loginMsg, "");
+    show("login");
+  }
+  if (logoutBtn) logoutBtn.addEventListener("click", doLogout);
+  if (deniedLogoutBtn) deniedLogoutBtn.addEventListener("click", doLogout);
+  if (reloadBtn) reloadBtn.addEventListener("click", function () { loadDashboard(); });
+
+  if (sb) {
+    sb.auth.onAuthStateChange(function () {
+      setTimeout(function () { loadDashboard(); }, 0);
+    });
+  }
+
+  loadDashboard();
+})();
+</script>
+</body>
+</html>

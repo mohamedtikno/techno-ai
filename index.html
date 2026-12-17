@@ -161,6 +161,60 @@
     color:var(--muted);font-size:12px;cursor:pointer;
   }
   .speak-btn:hover{color:var(--accent)}
+  .ai .bubble-wrap.wide{max-width:96%}
+  .bubble.has-code{width:100%;padding:10px 12px}
+  .reply-text{white-space:pre-wrap;word-wrap:break-word}
+  .reply-text + .code-block{margin-top:8px}
+  .code-block{
+    direction:ltr;
+    unicode-bidi:isolate;
+    text-align:left;
+    max-width:100%;
+    min-width:0;
+    margin:8px 0;
+    background:#08120f;
+    border:1px solid var(--line);
+    border-radius:12px;
+    overflow:hidden;
+  }
+  .code-block:first-child{margin-top:0}
+  .code-block:last-child{margin-bottom:0}
+  .code-head{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    direction:ltr;
+    padding:4px 8px 4px 12px;
+    background:#10201b;
+    border-bottom:1px solid var(--line);
+    font-size:11px;color:var(--muted);
+  }
+  .code-lang{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
+    letter-spacing:.02em;text-transform:lowercase;
+  }
+  .copy-btn{
+    width:auto;height:auto;padding:2px 10px;
+    background:transparent;border:1px solid var(--line);border-radius:8px;
+    color:var(--accent);font:inherit;font-size:12px;cursor:pointer;
+    line-height:1.6;
+  }
+  .copy-btn.copied{border-color:var(--accent);background:var(--accent-soft)}
+  .copy-btn:active{transform:scale(.97)}
+  .code-block pre{
+    margin:0;
+    padding:12px;
+    direction:ltr;
+    unicode-bidi:isolate;
+    text-align:left;
+    white-space:pre;
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
+    font-size:13px;
+    line-height:1.6;
+    tab-size:2;
+    color:var(--text);
+    background:transparent;
+  }
   .hello{
     margin:auto;
     text-align:center;
@@ -216,6 +270,25 @@
   .log-verify.ok{color:var(--accent)}
   .log-verify.uncertain{color:var(--warn)}
 
+  .tool-image,.bubble-image{
+    display:block;
+    max-width:100%;
+    border-radius:12px;
+    border:1px solid var(--line);
+    margin-top:8px;
+  }
+  .tool-image{max-width:min(100%,420px)}
+  .bubble-image{max-width:min(100%,300px);margin-top:0;margin-bottom:6px}
+  .img-preview{
+    display:flex;align-items:center;gap:10px;
+    padding:8px 14px;
+    background:var(--surface);
+    border-top:1px solid var(--line);
+    font-size:13px;color:var(--muted);
+  }
+  .img-preview[hidden]{display:none}
+  .img-preview-thumb{width:46px;height:46px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+  .img-preview-name{flex:1;word-break:break-word;color:var(--text);font-size:12px}
   form{
     display:flex;
     gap:8px;
@@ -249,10 +322,13 @@
     align-self:flex-end;
   }
   button:disabled{opacity:.45;cursor:default}
-  #mic{
+  #mic,#imgBtn{
     background:var(--surface-2);
     border:1px solid var(--line);
     color:var(--text);
+    width:42px;
+    font-size:16px;
+    padding:0;
   }
   #mic.rec{background:#7a2f28;border-color:#c46a5e;color:#fff;animation:pulse 1s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
@@ -262,6 +338,25 @@
   .typing i:nth-child(3){animation-delay:.3s}
   @keyframes b{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
   .err{color:var(--warn);font-size:13px;text-align:center}
+  .auth-form{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .auth-form input{
+    height:42px;border-radius:12px;border:1px solid var(--line);background:var(--bg);
+    color:var(--text);padding:0 12px;font:inherit;font-size:14px;outline:none;
+  }
+  .auth-form input:focus{border-color:var(--accent)}
+  .auth-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+  .auth-btn{
+    width:auto;height:40px;padding:0 14px;border-radius:12px;border:0;
+    background:var(--accent);color:#062018;font:inherit;font-weight:700;font-size:14px;
+    cursor:pointer;
+  }
+  .auth-btn.ghost{background:var(--surface-2);border:1px solid var(--line);color:var(--text);font-weight:600}
+  .auth-btn.danger{background:#7a2f28;color:#fff}
+  .auth-btn:disabled{opacity:.45;cursor:default}
+  .auth-note{font-size:13px;color:var(--muted);line-height:1.8;margin:6px 0 0}
+  .auth-msg{font-size:13px;color:var(--accent);margin:6px 0 0;min-height:18px}
+  .auth-msg.bad{color:var(--warn)}
+  .auth-signed{font-size:14px;line-height:1.8}
 </style>
 </head>
 <body>
@@ -273,10 +368,19 @@
   </div>
   <div class="header-actions">
     <button id="refreshBtn" class="hbtn iconbtn" type="button" aria-label="تحديث المحادثة" title="تحديث المحادثة">↻</button>
+    <button id="accountBtn" class="hbtn" type="button" aria-label="حسابي">حسابي</button>
     <button id="memoryBtn" class="hbtn" type="button" aria-label="الذاكرة">الذاكرة</button>
     <button id="logBtn" class="hbtn" type="button" aria-label="السجل">السجل</button>
   </div>
 </header>
+
+<section id="accountPanel" class="panel" hidden>
+  <div class="panel-head">
+    <strong>حسابي</strong>
+    <button id="accountClose" class="linkbtn" type="button">إغلاق</button>
+  </div>
+  <div id="accountBody"></div>
+</section>
 
 <section id="memoryPanel" class="panel" hidden>
   <div class="panel-head">
@@ -302,16 +406,21 @@
 <main id="chat">
   <div class="hello" id="hello">
     <h2>إزيك، أنا تكنو</h2>
-    <p>اسألني أي حاجة: شرح، كتابة، ترتيب أفكار، كود، ترجمة، حساب، تحويل وحدات، أو ملف تنزّله. هسألك «يلا يا تكنو» قبل أي أداة تشتغل.</p>
+    <p>اسألني أي حاجة: شرح، كتابة، ترتيب أفكار، كود، ترجمة، حساب، تحويل وحدات، ملف تنزّله، ملف صوتي من نص، أو صورة من وصف — وتقدر ترفع صورة وتطلب تعديلها. هسألك «يلا يا تكنو» قبل أي أداة تشتغل.</p>
   </div>
 </main>
 
+<div id="imgPreview" class="img-preview" hidden></div>
+
 <form id="form">
+  <button id="imgBtn" type="button" aria-label="إرفاق صورة" title="إرفاق صورة">🖼️</button>
+  <input id="imgInput" type="file" accept="image/*" hidden>
   <button id="mic" type="button" aria-label="تسجيل صوتي" title="تسجيل صوتي">🎤</button>
   <textarea id="input" rows="1" placeholder="اكتب رسالتك…" enterkeyhint="send"></textarea>
   <button id="send" type="submit" aria-label="إرسال">↑</button>
 </form>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/techno-core.js"></script>
 <script>
 (function () {
@@ -321,6 +430,14 @@
   var STORE_CHAT = "techno-chat-v1";
   var STORE_MEM = "techno-memory-v1";
   var STORE_LOG = "techno-activity-v1";
+  var STORE_CHAT_ID = "techno-cloud-chat-v1";
+  var STORE_ACCOUNT = "techno-cloud-user-v1";
+
+  // إعدادات Supabase العامة للمشروع.
+  // المفتاح تحت publishable وآمن يشارك علنًا في الواجهة (مش مفتاح سري).
+  // ممنوع تحط هنا أي مفتاح سري: service role key مكانه متغيرات بيئة Vercel بس.
+  const SUPABASE_URL = "https://epiglfvnyfbkotdozukm.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_pajTxpD3T0tAYPnt5POTfw_xb0i5nDi";
 
   var chat = document.getElementById("chat");
   var hello = document.getElementById("hello");
@@ -332,6 +449,13 @@
   var input = document.getElementById("input");
   var sendBtn = document.getElementById("send");
   var micBtn = document.getElementById("mic");
+  var imgBtn = document.getElementById("imgBtn");
+  var imgInput = document.getElementById("imgInput");
+  var imgPreview = document.getElementById("imgPreview");
+  var accountBtn = document.getElementById("accountBtn");
+  var accountPanel = document.getElementById("accountPanel");
+  var accountBody = document.getElementById("accountBody");
+  var accountClose = document.getElementById("accountClose");
   var memoryBtn = document.getElementById("memoryBtn");
   var logBtn = document.getElementById("logBtn");
   var memoryPanel = document.getElementById("memoryPanel");
@@ -357,6 +481,15 @@
   var pulling = false;
   var refreshing = false;
   var refreshNoteTimer = null;
+  var pendingImage = null;
+  var sb = null;
+  var currentUser = null;
+  var cloudChatId = null;
+  var cloudSyncing = false;
+  var applyingRemote = false;
+  var syncTimer = null;
+  var lastSyncAt = "";
+  try { cloudChatId = localStorage.getItem(STORE_CHAT_ID) || null; } catch (e) { cloudChatId = null; }
 
   // ---------------- تحميل من المتصفح ----------------
   function savedHistory() {
@@ -378,16 +511,353 @@
     if (Array.isArray(savedLog)) activity = savedLog;
   } catch (e) {}
 
+  function historyForStorage() {
+    return history.slice(-60).map(function (m) {
+      if (m && m.role === "user" && m.image && m.image.data) {
+        var u = {};
+        Object.keys(m).forEach(function (k) { u[k] = m[k]; });
+        u.image = { mimeType: m.image.mimeType, data: "" };
+        return u;
+      }
+      if (m && m.role === "tool_result" && m.result && typeof m.result === "object" && m.result.image_data_url) {
+        var r = {};
+        Object.keys(m.result).forEach(function (k) { if (k !== "image_data_url") r[k] = m.result[k]; });
+        var copy = {};
+        Object.keys(m).forEach(function (k) { copy[k] = m[k]; });
+        copy.result = r;
+        return copy;
+      }
+      return m;
+    });
+  }
+
   function save() {
     try {
-      localStorage.setItem(STORE_CHAT, JSON.stringify(history.slice(-60)));
+      localStorage.setItem(STORE_CHAT, JSON.stringify(historyForStorage()));
     } catch (e) {
-      try { localStorage.setItem(STORE_CHAT, JSON.stringify(history.slice(-20))); } catch (e2) {}
+      try {
+        localStorage.setItem(STORE_CHAT, JSON.stringify(historyForStorage().slice(-20)));
+      } catch (e2) {}
     }
+    if (currentUser && !applyingRemote) scheduleCloudSync();
   }
 
   function saveMemory() {
     try { localStorage.setItem(STORE_MEM, JSON.stringify(memory)); } catch (e) {}
+    if (currentUser && !applyingRemote) scheduleCloudSync();
+  }
+
+  // ---------------- الحساب والمزامنة (Supabase) ----------------
+  function initSupabase() {
+    if (sb) return sb;
+    if (typeof window === "undefined" || !window.supabase || typeof window.supabase.createClient !== "function") return null;
+    if (!/^https:\/\//.test(SUPABASE_URL) || !SUPABASE_PUBLISHABLE_KEY) return null;
+    try {
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+    } catch (e) { sb = null; }
+    if (!sb) return null;
+    try {
+      if (sb.auth && typeof sb.auth.onAuthStateChange === "function") {
+        sb.auth.onAuthStateChange(function (_event, session) {
+          var user = session && session.user ? session.user : null;
+          var prevId = currentUser && currentUser.id;
+          currentUser = user;
+          renderAccount();
+          if (!user) {
+            if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
+            return;
+          }
+          if (!prevId || prevId !== user.id) syncAccount(user).catch(function () {});
+        });
+      }
+      if (sb.auth && typeof sb.auth.getSession === "function") {
+        sb.auth.getSession().then(function (res) {
+          var session = res && res.data ? res.data.session : null;
+          var user = session && session.user ? session.user : null;
+          if (user && (!currentUser || currentUser.id !== user.id)) {
+            currentUser = user;
+            renderAccount();
+            syncAccount(user).catch(function () {});
+          } else if (!user) {
+            renderAccount();
+          }
+        }).catch(function () { renderAccount(); });
+      }
+    } catch (e) {}
+    return sb;
+  }
+
+  function accountEl(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  function setAccountStatus(text, bad) {
+    var el = document.getElementById("accountStatus");
+    if (!el) return;
+    el.textContent = text || "";
+    el.className = bad ? "auth-msg bad" : "auth-msg";
+  }
+
+  function scheduleCloudSync() {
+    if (!currentUser || !sb || applyingRemote) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () {
+      syncTimer = null;
+      pushCloudState(currentUser).catch(function () {});
+    }, 700);
+  }
+
+  async function ensureChatRow(user) {
+    if (cloudChatId) {
+      try {
+        var check = await sb.from("chats").select("id").eq("id", cloudChatId).eq("user_id", user.id).maybeSingle();
+        if (!check.error && check.data && check.data.id) return cloudChatId;
+      } catch (e) {}
+      cloudChatId = null;
+    }
+    var latest = await sb.from("chats").select("id").eq("user_id", user.id).order("updated_at", { ascending: false }).limit(1);
+    if (!latest.error && Array.isArray(latest.data) && latest.data.length) {
+      cloudChatId = latest.data[0].id;
+    } else {
+      var created = await sb.from("chats").insert({ user_id: user.id, title: Core.chatTitleFromHistory(history) }).select("id").single();
+      if (created.error || !created.data) throw new Error("chat create failed");
+      cloudChatId = created.data.id;
+    }
+    try { if (cloudChatId) localStorage.setItem(STORE_CHAT_ID, cloudChatId); } catch (e) {}
+    return cloudChatId;
+  }
+
+  async function pushMemoryCloud(user) {
+    var del = await sb.from("memories").delete().eq("user_id", user.id);
+    if (del.error) throw new Error("memories delete failed");
+    var rows = Core.memoryToRows(memory).map(function (r) {
+      return { user_id: user.id, key: r.key, value: r.value, updated_at: new Date().toISOString() };
+    });
+    if (rows.length) {
+      var ins = await sb.from("memories").insert(rows);
+      if (ins.error) throw new Error("memories insert failed");
+    }
+  }
+
+  async function pushCloudState(user) {
+    if (!user || !sb) return;
+    if (cloudSyncing) { scheduleCloudSync(); return; }
+    cloudSyncing = true;
+    try {
+      var chatId = await ensureChatRow(user);
+      await pushMemoryCloud(user);
+      var del = await sb.from("messages").delete().eq("user_id", user.id).eq("chat_id", chatId);
+      if (del.error) throw new Error("messages delete failed");
+      var rows = Core.historyToMessageRows(historyForStorage(), user.id, chatId, new Date());
+      if (rows.length) {
+        var ins = await sb.from("messages").insert(rows);
+        if (ins.error) throw new Error("messages insert failed");
+      }
+      var upd = await sb.from("chats").update({ title: Core.chatTitleFromHistory(history), updated_at: new Date().toISOString() }).eq("id", chatId).eq("user_id", user.id);
+      if (upd.error) throw new Error("chat update failed");
+      lastSyncAt = new Date().toISOString();
+      setAccountStatus("المزامنة شغالة — آخر حفظ " + formatTime(lastSyncAt), false);
+    } catch (e) {
+      setAccountStatus("المزامنة ما نجحتش دلوقتي — الشات محفوظ على الجهاز وهنحاول تاني", true);
+    } finally {
+      cloudSyncing = false;
+    }
+  }
+
+  async function syncAccount(user) {
+    if (!user || !sb) return;
+    if (cloudSyncing) return;
+    cloudSyncing = true;
+    setAccountStatus("بجيب محادثاتك وذاكرتك من السحابة…", false);
+    try {
+      // لو جهاز مشترك ودخل حساب تاني: منخلطش بيانات الحساب القديم بالجديد.
+      // أول تسجيل على الجهاز بيسيب محادثة الضيف المحلية وتتزامن مع الحساب.
+      var previousAccount = "";
+      try { previousAccount = localStorage.getItem(STORE_ACCOUNT) || ""; } catch (e) { previousAccount = ""; }
+      if (previousAccount && previousAccount !== user.id) {
+        applyingRemote = true;
+        history = [];
+        memory = Core.normalizeMemory(null);
+        activity = [];
+        cloudChatId = null;
+        try {
+          localStorage.removeItem(STORE_CHAT);
+          localStorage.removeItem(STORE_MEM);
+          localStorage.removeItem(STORE_LOG);
+          localStorage.removeItem(STORE_CHAT_ID);
+        } catch (e) {}
+        applyingRemote = false;
+        render();
+        renderMemory();
+        renderLog();
+      }
+      try { localStorage.setItem(STORE_ACCOUNT, user.id); } catch (e) {}
+      try {
+        await sb.from("profiles").upsert(
+          { user_id: user.id, name: memory.name || String(user.email || "").split("@")[0] },
+          { onConflict: "user_id" }
+        );
+      } catch (e) {}
+      var memRes = await sb.from("memories").select("key,value,updated_at").eq("user_id", user.id);
+      if (!memRes.error && Array.isArray(memRes.data) && memRes.data.length) {
+        var remoteMem = Core.rowsToMemory(memRes.data);
+        var merged = Core.mergeMemory(memory, remoteMem);
+        applyingRemote = true;
+        memory = merged;
+        saveMemory();
+        applyingRemote = false;
+        renderMemory();
+      }
+      var chatId = await ensureChatRow(user);
+      var msgRes = await sb.from("messages").select("content,created_at").eq("user_id", user.id).eq("chat_id", chatId).order("created_at", { ascending: true });
+      if (!msgRes.error && Array.isArray(msgRes.data) && msgRes.data.length) {
+        var remoteHistory = Core.rowsToHistory(msgRes.data);
+        if (remoteHistory.length > history.length) {
+          applyingRemote = true;
+          history = remoteHistory;
+          try { localStorage.setItem(STORE_CHAT, JSON.stringify(historyForStorage())); } catch (e) {}
+          render();
+          applyingRemote = false;
+        }
+      }
+      cloudSyncing = false;
+      await pushCloudState(user);
+    } catch (e) {
+      cloudSyncing = false;
+      setAccountStatus("مش قادر أزامن دلوقتي — المحادثة محفوظة على الجهاز", true);
+    }
+  }
+
+  async function authAction(kind) {
+    initSupabase();
+    if (!sb) {
+      setAccountStatus("مكتبة Supabase مش اتحمّلت — اتأكد من النت وجرّب تحديث الصفحة", true);
+      return;
+    }
+    var emailEl = document.getElementById("authEmail");
+    var passEl = document.getElementById("authPassword");
+    var email = emailEl ? String(emailEl.value || "").trim() : "";
+    var password = passEl ? String(passEl.value || "") : "";
+    if (!Core.isValidEmail(email)) { setAccountStatus("اكتب بريد إلكتروني صح", true); return; }
+    if (kind !== "magic" && password.length < 6) { setAccountStatus("كلمة السر لازم 6 حروف أو أكتر", true); return; }
+    try {
+      if (kind === "signup") {
+        var up = await sb.auth.signUp({ email: email, password: password });
+        if (up.error) { setAccountStatus("مش قادر أعمل الحساب: " + up.error.message, true); return; }
+        if (up.data && up.data.session) setAccountStatus("اتعمل الحساب ودخلت — المزامنة بتبدأ", false);
+        else setAccountStatus("اتعمل الحساب — افتح لينك التأكيد اللي بعتناه على بريدك وبعدها ادخل بكلمة السر", false);
+      } else if (kind === "login") {
+        var li = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (li.error) { setAccountStatus("البريد أو كلمة السر مش صح", true); return; }
+        setAccountStatus("دخلت — بجيب محادثاتك وذاكرتك…", false);
+      } else if (kind === "magic") {
+        var otp = await sb.auth.signInWithOtp({
+          email: email,
+          options: { emailRedirectTo: window.location.origin + "/" }
+        });
+        if (otp.error) { setAccountStatus("مش قادر أبعت اللينك: " + otp.error.message, true); return; }
+        setAccountStatus("بعتنالك لينك دخول على بريدك — افتحه وهتدخل هنا لوحدك", false);
+      }
+    } catch (e) {
+      setAccountStatus("حصل خطأ في الاتصال، جرّب تاني", true);
+    }
+  }
+
+  async function deleteAccount() {
+    if (!sb || !currentUser) return;
+    var ask = "هيتحذف حسابك وكل المحادثات والذاكرة المحفوظة في السحابة نهائيًا. تحب نكمّل؟";
+    if (typeof window.confirm === "function" && !window.confirm(ask)) return;
+    setAccountStatus("بحذف الحساب…", false);
+    try {
+      var out = await sb.rpc("delete_own_account");
+      if (out && out.error) {
+        setAccountStatus("الحذف ما نجحش: " + out.error.message, true);
+        return;
+      }
+      try { await sb.auth.signOut(); } catch (e) {}
+      currentUser = null;
+      cloudChatId = null;
+      try {
+        localStorage.removeItem(STORE_CHAT_ID);
+        localStorage.removeItem(STORE_ACCOUNT);
+      } catch (e) {}
+      lastSyncAt = "";
+      renderAccount();
+      setAccountStatus("اتحذف الحساب وكل بياناته من السحابة", false);
+    } catch (e) {
+      setAccountStatus("الحذف ما نجحش دلوقتي، جرّب تاني", true);
+    }
+  }
+
+  function renderAccount() {
+    if (!accountBody) return;
+    accountBody.innerHTML = "";
+    if (currentUser && currentUser.email) {
+      var box = accountEl("div", "auth-signed");
+      var line = accountEl("div", "", "مسجّل كـ " + currentUser.email);
+      line.setAttribute("dir", "auto");
+      box.appendChild(line);
+      var st = accountEl("p", "auth-msg", "");
+      st.id = "accountStatus";
+      box.appendChild(st);
+      box.appendChild(accountEl("p", "auth-note", "المحادثات والذاكرة بيتحفظوا في حسابك ويفتحوا على أي جهاز. لو خرجت، كل حاجة تفضل محفوظة على الجهاز ده لوحده."));
+      var row = accountEl("div", "auth-row");
+      var outBtn = accountEl("button", "auth-btn ghost", "خروج");
+      outBtn.type = "button";
+      outBtn.addEventListener("click", async function () {
+        if (!sb) return;
+        try { await sb.auth.signOut(); } catch (e) {}
+        currentUser = null;
+        renderAccount();
+      });
+      var delBtn = accountEl("button", "auth-btn danger", "حذف حسابي");
+      delBtn.type = "button";
+      delBtn.addEventListener("click", deleteAccount);
+      row.appendChild(outBtn);
+      row.appendChild(delBtn);
+      box.appendChild(row);
+      accountBody.appendChild(box);
+      if (lastSyncAt) setAccountStatus("المزامنة شغالة — آخر حفظ " + formatTime(lastSyncAt), false);
+      return;
+    }
+    accountBody.appendChild(accountEl("p", "auth-note", "سجّل بحسابك عشان المحادثات والذاكرة تتزامن مع كل أجهزتك. لو مش عايز، كل حاجة تفضل محفوظة على الجهاز ده زي ما هي."));
+    var formBox = accountEl("div", "auth-form");
+    var emailInput = accountEl("input");
+    emailInput.type = "email";
+    emailInput.id = "authEmail";
+    emailInput.placeholder = "البريد الإلكتروني";
+    emailInput.setAttribute("dir", "ltr");
+    var passInput = accountEl("input");
+    passInput.type = "password";
+    passInput.id = "authPassword";
+    passInput.placeholder = "كلمة السر (6 حروف أو أكتر)";
+    passInput.setAttribute("dir", "ltr");
+    formBox.appendChild(emailInput);
+    formBox.appendChild(passInput);
+    var row2 = accountEl("div", "auth-row");
+    var loginB = accountEl("button", "auth-btn", "دخول");
+    loginB.type = "button";
+    loginB.addEventListener("click", function () { authAction("login"); });
+    var signupB = accountEl("button", "auth-btn ghost", "حساب جديد");
+    signupB.type = "button";
+    signupB.addEventListener("click", function () { authAction("signup"); });
+    var magicB = accountEl("button", "auth-btn ghost", "ابعثلي لينك دخول");
+    magicB.type = "button";
+    magicB.addEventListener("click", function () { authAction("magic"); });
+    row2.appendChild(loginB);
+    row2.appendChild(signupB);
+    row2.appendChild(magicB);
+    formBox.appendChild(row2);
+    var status = accountEl("p", "auth-msg", "");
+    status.id = "accountStatus";
+    formBox.appendChild(status);
+    accountBody.appendChild(formBox);
+    accountBody.appendChild(accountEl("p", "auth-note", "لو المزامنة ما نجحتش، الشات والذاكرة بيفضلوا محفوظين على الجهاز."));
   }
 
   function saveActivity() {
@@ -429,15 +899,113 @@
     window.speechSynthesis.speak(u);
   }
 
-  function addBubble(role, text) {
+  function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        if (ta.select) ta.select();
+        var ok = document.execCommand && document.execCommand("copy");
+        ta.remove();
+        if (ok) resolve();
+        else reject(new Error("copy failed"));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function addCodeBlock(seg) {
+    var block = document.createElement("div");
+    block.className = "code-block";
+    block.setAttribute("dir", "ltr");
+
+    var head = document.createElement("div");
+    head.className = "code-head";
+    var lang = document.createElement("span");
+    lang.className = "code-lang";
+    lang.textContent = seg.lang || "code";
+    head.appendChild(lang);
+
+    var copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "copy-btn";
+    copyBtn.textContent = "نسخ";
+    copyBtn.setAttribute("aria-label", "انسخ الكود");
+    copyBtn.addEventListener("click", function () {
+      var original = "نسخ";
+      copyToClipboard(seg.code).then(function () {
+        copyBtn.textContent = "✓ اتنسخ";
+        copyBtn.classList.add("copied");
+        setTimeout(function () {
+          copyBtn.textContent = original;
+          copyBtn.classList.remove("copied");
+        }, 1600);
+      }).catch(function () {
+        copyBtn.textContent = "تعذّر النسخ";
+        setTimeout(function () { copyBtn.textContent = original; }, 1600);
+      });
+    });
+    head.appendChild(copyBtn);
+    block.appendChild(head);
+
+    var pre = document.createElement("pre");
+    pre.setAttribute("dir", "ltr");
+    pre.textContent = seg.code;
+    block.appendChild(pre);
+    return block;
+  }
+
+  function addBubble(role, text, image) {
     var row = document.createElement("div");
     row.className = "row " + (role === "assistant" ? "ai" : "me");
     var b = document.createElement("div");
     b.className = "bubble";
-    b.textContent = text;
+    var hasCode = false;
+    var hasImage = role === "user" && image && typeof image === "object" && image.data && image.mimeType;
+    var spoken = text;
+    if (role === "assistant" && typeof Core.parseReplySegments === "function") {
+      var segments = Core.parseReplySegments(text);
+      hasCode = segments.some(function (seg) { return seg.type === "code"; });
+      if (hasCode) {
+        b.classList.add("has-code");
+        segments.forEach(function (seg) {
+          if (seg.type === "code") {
+            b.appendChild(addCodeBlock(seg));
+          } else {
+            var t = document.createElement("div");
+            t.className = "reply-text";
+            t.textContent = seg.text;
+            b.appendChild(t);
+          }
+        });
+        spoken = Core.plainReplyText(text) || text;
+      }
+    }
+    if (hasImage) {
+      var im = document.createElement("img");
+      im.className = "bubble-image";
+      im.src = "data:" + image.mimeType + ";base64," + image.data;
+      im.alt = "صورة مرفقة";
+      b.appendChild(im);
+      if (text) {
+        var tt = document.createElement("div");
+        tt.className = "reply-text";
+        tt.textContent = text;
+        b.appendChild(tt);
+      }
+    } else if (!hasCode) b.textContent = text;
     if (role === "assistant") {
       var wrap = document.createElement("div");
-      wrap.className = "bubble-wrap";
+      wrap.className = "bubble-wrap" + (hasCode ? " wide" : "");
       wrap.appendChild(b);
       if (speechAvailable()) {
         var sp = document.createElement("button");
@@ -445,7 +1013,7 @@
         sp.className = "speak-btn";
         sp.textContent = "🔊 اسمع";
         sp.setAttribute("aria-label", "اسمع الرد بصوت");
-        sp.addEventListener("click", function () { speakText(text, sp); });
+        sp.addEventListener("click", function () { speakText(spoken, sp); });
         wrap.appendChild(sp);
       }
       row.appendChild(wrap);
@@ -471,21 +1039,28 @@
     note.className = "tool-note" + (m.ok === false ? " bad" : "");
     var mark = m.ok === false ? (m.status === "rejected" ? "⛔" : "✕") : "✓";
     note.textContent = mark + " " + toolLabel(m.name) + (m.summary ? " — " + m.summary : "");
-    if (m.name === "create_file" && m.ok !== false && m.result && m.result.download_url) {
+    if ((m.name === "create_file" || m.name === "create_audio" || m.name === "create_image") && m.ok !== false && m.result && m.result.download_url) {
       var again = document.createElement("button");
       again.type = "button";
       again.className = "linkbtn";
-      again.textContent = "نزّل تاني";
+      again.textContent = m.name === "create_audio" ? "نزّل الصوت تاني" : (m.name === "create_image" ? "نزّل الصورة تاني" : "نزّل تاني");
       again.addEventListener("click", function () {
         var a = document.createElement("a");
         a.href = m.result.download_url;
-        a.download = m.result.filename || "techno-file";
+        a.download = m.result.filename || (m.name === "create_audio" ? "techno-audio.wav" : (m.name === "create_image" ? "techno-image.png" : "techno-file"));
         document.body.appendChild(a);
         a.click();
         a.remove();
       });
       note.appendChild(document.createTextNode(" "));
       note.appendChild(again);
+    }
+    if (m.name === "create_image" && m.ok !== false && m.result && m.result.image_data_url) {
+      var noteImg = document.createElement("img");
+      noteImg.className = "tool-image";
+      noteImg.src = m.result.image_data_url;
+      noteImg.alt = m.result.filename || "صورة من تكنو";
+      note.appendChild(noteImg);
     }
     if (m.verification && typeof m.verification === "object") {
       var vline = document.createElement("div");
@@ -501,7 +1076,8 @@
     chat.querySelectorAll(".row,.tool-note,.tool-card,.err,.refresh-note").forEach(function (n) { n.remove(); });
     history.forEach(function (m) {
       if (m.role === "user" || m.role === "assistant") {
-        if (typeof m.text === "string" && m.text.trim()) addBubble(m.role, m.text);
+        var hasImg = m.role === "user" && m.image && m.image.data && m.image.mimeType;
+        if ((typeof m.text === "string" && m.text.trim()) || hasImg) addBubble(m.role, m.text || "", m.image);
       } else if (m.role === "tool_result") {
         addToolNote(m);
       }
@@ -633,7 +1209,12 @@
     return {
       now: new Date(),
       download: function (spec) {
-        var blob = new Blob([spec.content], { type: spec.mimeType + ";charset=utf-8" });
+        var blob;
+        if (spec && spec.bytes) {
+          blob = new Blob([spec.bytes], { type: spec.mimeType || "application/octet-stream" });
+        } else {
+          blob = new Blob([spec.content], { type: spec.mimeType + ";charset=utf-8" });
+        }
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
         a.href = url;
@@ -642,6 +1223,53 @@
         a.click();
         a.remove();
         return { url: url };
+      },
+      synthesize: async function (spec) {
+        var r = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "tts", text: spec.text, voice: spec.voice, filename: spec.filename })
+        });
+        var data = await r.json().catch(function () { return {}; });
+        if (!r.ok) throw new Error(data.error || "مش متأكد: الصوت ما اتولدش");
+        var a = data && data.audio && typeof data.audio === "object" ? data.audio : null;
+        if (!a || typeof a.data !== "string" || !a.data) throw new Error("مش متأكد: السيرفر رجع من غير صوت");
+        var bin = atob(a.data);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return {
+          bytes: bytes,
+          mimeType: a.mimeType || "audio/wav",
+          sampleRate: a.sample_rate || null,
+          duration_seconds: typeof a.duration_seconds === "number" ? a.duration_seconds : null,
+          model: data.model || null
+        };
+      },
+      getAttachedImage: function () {
+        for (var i = history.length - 1; i >= 0; i--) {
+          var m = history[i];
+          if (m && m.role === "user" && m.image && m.image.data && m.image.mimeType) {
+            return { mimeType: m.image.mimeType, data: m.image.data };
+          }
+        }
+        return null;
+      },
+      generateImage: async function (spec) {
+        var payload = { mode: "image", prompt: spec.prompt, filename: spec.filename };
+        if (spec.image && spec.image.data) payload.image = { mimeType: spec.image.mimeType, data: spec.image.data };
+        var r = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        var data = await r.json().catch(function () { return {}; });
+        if (!r.ok) throw new Error(data.error || "مش متأكد: الصورة ما اتولدتش");
+        var im = data && data.image && typeof data.image === "object" ? data.image : null;
+        if (!im || typeof im.data !== "string" || !im.data) throw new Error("مش متأكد: السيرفر رجع من غير صورة");
+        var bin = atob(im.data);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return { bytes: bytes, mimeType: im.mimeType || "image/png", data_base64: im.data, model: data.model || null };
       },
       remember: function (patch) {
         var upd = Core.applyMemoryUpdate(memory, patch, new Date().toISOString());
@@ -663,6 +1291,19 @@
       var content = typeof a.content === "string" ? a.content : "";
       return "هيعمل ملف " + String(a.filename || "بدون اسم") + " (" + String(a.format || "txt") + ") — " + content.length + " حرف";
     }
+    if (call.name === "create_audio") {
+      var atext = typeof a.text === "string" ? a.text : "";
+      var afname = Core.sanitizeFilename(a.filename, "wav", "techno-audio");
+      return "هيعمل ملف صوتي " + afname + " من النص: «" + atext.slice(0, 80) + (atext.length > 80 ? "…" : "") + "»" + (a.voice ? " — الصوت: " + String(a.voice) : "");
+    }
+    if (call.name === "create_image") {
+      var itext = typeof a.prompt === "string" ? a.prompt : "";
+      if (a.edit_attached) {
+        return "هيعدّل الصورة المرفقة حسب: «" + itext.slice(0, 90) + (itext.length > 90 ? "…" : "") + "»";
+      }
+      var iname = Core.sanitizeFilename(a.filename, "png", "techno-image");
+      return "هيعمل صورة " + iname + " حسب: «" + itext.slice(0, 90) + (itext.length > 90 ? "…" : "") + "»";
+    }
     if (call.name === "remember_fact") {
       var parts = [];
       if (a.name) parts.push("الاسم: " + String(a.name).slice(0, 60));
@@ -682,6 +1323,24 @@
       });
       copy.content = "(المحتوى اتولّد وقت التنفيذ)";
       return copy;
+    }
+    if (name === "create_audio") {
+      var acopy = {};
+      Object.keys(a).forEach(function (k) {
+        if (k !== "text") acopy[k] = a[k];
+      });
+      var t = typeof a.text === "string" ? a.text : "";
+      acopy.text = t.length > 400 ? t.slice(0, 400) + "…" : t;
+      return acopy;
+    }
+    if (name === "create_image") {
+      var icopy = {};
+      Object.keys(a).forEach(function (k) {
+        if (k !== "prompt") icopy[k] = a[k];
+      });
+      var pt = typeof a.prompt === "string" ? a.prompt : "";
+      icopy.prompt = pt.length > 400 ? pt.slice(0, 400) + "…" : pt;
+      return icopy;
     }
     return a;
   }
@@ -742,21 +1401,28 @@
           card.classList.add("done");
           status.classList.add("ok");
           status.textContent = "✓ اتنفذ: " + outcome.summary;
-          if (call.name === "create_file" && outcome.result && outcome.result.download_url) {
+          if ((call.name === "create_file" || call.name === "create_audio" || call.name === "create_image") && outcome.result && outcome.result.download_url) {
             var again = document.createElement("button");
             again.type = "button";
             again.className = "linkbtn";
-            again.textContent = "نزّل الملف تاني";
+            again.textContent = call.name === "create_audio" ? "نزّل الصوت تاني" : (call.name === "create_image" ? "نزّل الصورة تاني" : "نزّل الملف تاني");
             again.addEventListener("click", function () {
               var a = document.createElement("a");
               a.href = outcome.result.download_url;
-              a.download = outcome.result.filename || "techno-file";
+              a.download = outcome.result.filename || (call.name === "create_audio" ? "techno-audio.wav" : (call.name === "create_image" ? "techno-image.png" : "techno-file"));
               document.body.appendChild(a);
               a.click();
               a.remove();
             });
             status.appendChild(document.createTextNode(" "));
             status.appendChild(again);
+          }
+          if (call.name === "create_image" && outcome.result && outcome.result.image_data_url) {
+            var doneImg = document.createElement("img");
+            doneImg.className = "tool-image";
+            doneImg.src = outcome.result.image_data_url;
+            doneImg.alt = outcome.result.filename || "صورة من تكنو";
+            card.appendChild(doneImg);
           }
         } else if (outcome.status === "rejected") {
           status.classList.add("bad");
@@ -830,9 +1496,12 @@
           line: "مش متأكد: " + decision.reason,
           fallback: "استخدم أداة معروفة عند تكنو أو اعمل الخطوة بإيدك"
         };
-        callEntries.push({ role: "tool_call", name: String(call.name || ""), args: compactCallArgs(call.name, call.args) });
+        callEntries.push({
+          role: "tool_call", name: String(call.name || ""), args: compactCallArgs(call.name, call.args),
+          id: call.id, thoughtSignature: call.thoughtSignature
+        });
         resultEntries.push({
-          role: "tool_result", name: String(call.name || ""), ok: false,
+          role: "tool_result", name: String(call.name || ""), ok: false, id: call.id,
           result: { error: decision.reason }, status: "error", summary: decision.reason,
           verification: blockedVerification
         });
@@ -840,9 +1509,12 @@
         continue;
       }
       var outcome = await askApproval(call, decision);
-      callEntries.push({ role: "tool_call", name: call.name, args: compactCallArgs(call.name, call.args) });
+      callEntries.push({
+        role: "tool_call", name: call.name, args: compactCallArgs(call.name, call.args),
+        id: call.id, thoughtSignature: call.thoughtSignature
+      });
       resultEntries.push({
-        role: "tool_result", name: call.name, ok: outcome.ok,
+        role: "tool_result", name: call.name, ok: outcome.ok, id: call.id,
         result: outcome.result, status: outcome.status, summary: outcome.summary,
         verification: outcome.verification || null
       });
@@ -890,13 +1562,19 @@
     busy = b;
     sendBtn.disabled = b;
     if (!recorder) micBtn.disabled = b;
+    if (imgBtn) imgBtn.disabled = b;
   }
 
-  async function handleUserMessage(text) {
+  async function handleUserMessage(text, image) {
     text = String(text || "").trim();
-    if (!text || busy) return;
+    image = image && image.data && image.mimeType ? image : null;
+    if (!text && !image) return;
+    if (!text && image) text = "عدّل الصورة دي";
+    if (busy) return;
     setBusy(true);
-    history.push({ role: "user", text: text });
+    var userEntry = { role: "user", text: text };
+    if (image) userEntry.image = { mimeType: image.mimeType, data: image.data };
+    history.push(userEntry);
     toolRounds = 0;
     render();
     save();
@@ -1110,12 +1788,25 @@
 
   // ---------------- الأحداث ----------------
   function togglePanel(which) {
+    if (accountPanel && which !== "account") {
+      accountPanel.hidden = true;
+      if (accountBtn) accountBtn.classList.remove("active");
+    }
     if (which === "memory") {
       memoryPanel.hidden = !memoryPanel.hidden;
       logPanel.hidden = true;
       memoryBtn.classList.toggle("active", !memoryPanel.hidden);
       logBtn.classList.remove("active");
       if (!memoryPanel.hidden) renderMemory();
+    } else if (which === "account") {
+      if (!accountPanel) return;
+      accountPanel.hidden = !accountPanel.hidden;
+      memoryPanel.hidden = true;
+      logPanel.hidden = true;
+      if (accountBtn) accountBtn.classList.toggle("active", !accountPanel.hidden);
+      memoryBtn.classList.remove("active");
+      logBtn.classList.remove("active");
+      if (!accountPanel.hidden) renderAccount();
     } else {
       logPanel.hidden = !logPanel.hidden;
       memoryPanel.hidden = true;
@@ -1127,6 +1818,11 @@
 
   memoryBtn.addEventListener("click", function () { togglePanel("memory"); });
   logBtn.addEventListener("click", function () { togglePanel("log"); });
+  if (accountBtn) accountBtn.addEventListener("click", function () { togglePanel("account"); });
+  if (accountClose) accountClose.addEventListener("click", function () {
+    if (accountPanel) accountPanel.hidden = true;
+    if (accountBtn) accountBtn.classList.remove("active");
+  });
 
   clearMemoryBtn.addEventListener("click", function () {
     memory = Core.normalizeMemory(null);
@@ -1159,19 +1855,95 @@
     }
   });
 
+  function clearPendingImage() {
+    pendingImage = null;
+    if (imgPreview) {
+      imgPreview.hidden = true;
+      imgPreview.innerHTML = "";
+    }
+    if (imgInput) imgInput.value = "";
+  }
+
+  function showImagePreview() {
+    if (!imgPreview) return;
+    imgPreview.innerHTML = "";
+    if (!pendingImage) { imgPreview.hidden = true; return; }
+    imgPreview.hidden = false;
+    var thumb = document.createElement("img");
+    thumb.className = "img-preview-thumb";
+    thumb.src = pendingImage.preview;
+    thumb.alt = "الصورة المرفقة";
+    var label = document.createElement("span");
+    label.className = "img-preview-name";
+    label.textContent = "صورة مرفقة: " + pendingImage.name;
+    var rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "linkbtn";
+    rm.textContent = "شيل";
+    rm.addEventListener("click", clearPendingImage);
+    imgPreview.appendChild(thumb);
+    imgPreview.appendChild(label);
+    imgPreview.appendChild(rm);
+  }
+
+  if (imgBtn && imgInput) {
+    imgBtn.addEventListener("click", function () {
+      if (busy) return;
+      imgInput.click();
+    });
+    imgInput.addEventListener("change", function () {
+      var f = imgInput.files && imgInput.files[0];
+      if (!f) return;
+      if (!/^image\//i.test(f.type || "")) {
+        errorLine("اختار ملف صورة (PNG أو JPG أو WebP أو GIF)");
+        clearPendingImage();
+        return;
+      }
+      if (f.size > 4 * 1024 * 1024) {
+        errorLine("الصورة كبيرة أوي، اختار صورة أقل من 4 ميجا");
+        clearPendingImage();
+        return;
+      }
+      if (typeof FileReader === "undefined") {
+        errorLine("قراءة الصور مش متاحة في المتصفح ده");
+        clearPendingImage();
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var url = String(reader.result || "");
+        var comma = url.indexOf(",");
+        if (comma < 0) { errorLine("مش قادر أقرا الصورة"); return; }
+        var mime = String(f.type || "image/png").toLowerCase();
+        if (mime === "image/jpg") mime = "image/jpeg";
+        pendingImage = { mimeType: mime, data: url.slice(comma + 1), name: f.name || "image", preview: url };
+        showImagePreview();
+        input.focus();
+      };
+      reader.onerror = function () {
+        errorLine("مش قادر أقرا الصورة، جرّب تاني");
+      };
+      reader.readAsDataURL(f);
+    });
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (busy) return;
     var text = input.value.trim();
-    if (!text) return;
+    var attached = pendingImage;
+    if (!text && !attached) return;
     input.value = "";
     grow();
-    handleUserMessage(text);
+    if (attached) clearPendingImage();
+    handleUserMessage(text, attached);
   });
 
   render();
   renderMemory();
   renderLog();
+  renderAccount();
+  initSupabase();
 })();
 </script>
 <script>

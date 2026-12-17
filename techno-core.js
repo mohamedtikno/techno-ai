@@ -357,15 +357,15 @@
     csv: { mimeType: "text/csv", label: "جدول CSV" }
   };
 
-  function sanitizeFilename(name, format) {
+  function sanitizeFilename(name, format, defaultBase) {
     var base = String(name || "").trim();
     base = base.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ");
     base = base.replace(/\.{2,}/g, " ");
     base = base.replace(/\s+/g, " ").trim();
     base = base.replace(/^[.\s]+/, "").trim();
-    base = base.replace(/\.(txt|html|csv|md)$/i, "");
+    base = base.replace(/\.(txt|html|csv|md|wav|mp3|ogg|png|jpg|jpeg|webp|gif)$/i, "");
     if (base.length > 70) base = base.slice(0, 70).trim();
-    if (!base) base = "techno-file";
+    if (!base) base = defaultBase || "techno-file";
     return base + "." + format;
   }
 
@@ -411,6 +411,208 @@
       content: content,
       size_bytes: utf8Length(content)
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4.5) ملف صوتي من نص (Gemini TTS) — الناتج WAV بينزل زي أي ملف
+  // ---------------------------------------------------------------------------
+  var TTS_DEFAULT_VOICE = "Kore";
+  var TTS_MAX_CHARS = 2000;
+  var TTS_DEFAULT_RATE = 24000;
+  var TTS_VOICES = ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"];
+
+  function bytesToBase64(bytes) {
+    bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    if (typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
+    var s = "";
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(s);
+  }
+
+  function base64ToBytes(b64) {
+    var s = String(b64 || "").replace(/\s+/g, "");
+    if (!s) return new Uint8Array(0);
+    if (typeof Buffer !== "undefined") return new Uint8Array(Buffer.from(s, "base64"));
+    var bin = atob(s);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function parseSampleRate(mimeType, fallback) {
+    var m = /rate\s*=\s*(\d+)/i.exec(String(mimeType || ""));
+    var r = m ? Number(m[1]) : 0;
+    if (r > 0) return r;
+    if (fallback === 0) return 0;
+    return fallback || TTS_DEFAULT_RATE;
+  }
+
+  function isWavBytes(bytes) {
+    return bytes && bytes.length > 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45;
+  }
+
+  // بيلف PCM 16-bit little-endian mono في هيدر WAV قياسي (44 بايت)
+  function pcm16ToWav(pcm, sampleRate) {
+    sampleRate = sampleRate || TTS_DEFAULT_RATE;
+    var bytes = pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm || []);
+    var dataLen = bytes.length - (bytes.length % 2);
+    var buffer = new ArrayBuffer(44 + dataLen);
+    var view = new DataView(buffer);
+    function writeString(offset, str) {
+      for (var i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    }
+    writeString(0, "RIFF");
+    view.setUint32(4, 36 + dataLen, true);
+    writeString(8, "WAVE");
+    writeString(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);          // PCM
+    view.setUint16(22, 1, true);          // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, "data");
+    view.setUint32(40, dataLen, true);
+    var out = new Uint8Array(buffer);
+    out.set(bytes.subarray(0, dataLen), 44);
+    return out;
+  }
+
+  // بياخد رد Gemini TTS الخام ويرجّع بايتات WAV جاهزة، أو يرمي خطأ صريح
+  function prepareAudioFromTts(geminiData) {
+    var cand = geminiData && geminiData.candidates && geminiData.candidates[0];
+    var parts = (cand && cand.content && cand.content.parts) || [];
+    var inline = null;
+    var texts = [];
+    parts.forEach(function (p) {
+      if (!p || typeof p !== "object") return;
+      if (p.inlineData && typeof p.inlineData.data === "string" && p.inlineData.data) {
+        if (!inline) inline = p.inlineData;
+      }
+      if (typeof p.text === "string" && p.text.trim()) texts.push(p.text.trim());
+    });
+    if (!inline) {
+      var why = "";
+      if (geminiData && geminiData.promptFeedback && geminiData.promptFeedback.blockReason) {
+        why = " (" + geminiData.promptFeedback.blockReason + ")";
+      } else if (cand && cand.finishReason && cand.finishReason !== "STOP") {
+        why = " (" + cand.finishReason + ")";
+      } else if (texts.length) {
+        why = " (" + truncate(texts.join(" "), 80) + ")";
+      }
+      throw new Error("مش متأكد: Gemini رجّع رد من غير صوت" + why);
+    }
+    var mime = String(inline.mimeType || "").toLowerCase();
+    var raw = base64ToBytes(inline.data);
+    if (!raw.length) throw new Error("مش متأكد: الصوت اللي رجع من Gemini فاضي");
+    if (/wav/.test(mime) || isWavBytes(raw)) {
+      return {
+        bytes: raw,
+        mimeType: "audio/wav",
+        sourceMimeType: inline.mimeType || "audio/wav",
+        sampleRate: parseSampleRate(mime, 0) || null,
+        duration_seconds: null
+      };
+    }
+    if (/l16|pcm|audio\//.test(mime)) {
+      var rate = parseSampleRate(mime, TTS_DEFAULT_RATE);
+      var dataLen = raw.length - (raw.length % 2);
+      return {
+        bytes: pcm16ToWav(raw, rate),
+        mimeType: "audio/wav",
+        sourceMimeType: inline.mimeType || "",
+        sampleRate: rate,
+        duration_seconds: Number((dataLen / (rate * 2)).toFixed(2))
+      };
+    }
+    throw new Error("مش مدعوم: الصوت رجع بصيغة مش معروفة (" + (inline.mimeType || "بدون نوع") + ")");
+  }
+
+  function prepareAudioRequest(args) {
+    args = args && typeof args === "object" ? args : {};
+    var text = typeof args.text === "string" ? args.text.trim() : "";
+    if (!text) throw new Error("اكتب النص اللي عايز أحوّله لصوت");
+    if (text.length > TTS_MAX_CHARS) {
+      throw new Error("النص طويل أوي على الصوت (" + text.length + " حرف، الحد " + TTS_MAX_CHARS + ")");
+    }
+    var voice = typeof args.voice === "string" ? args.voice.trim() : "";
+    if (!voice) voice = TTS_DEFAULT_VOICE;
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(voice)) {
+      throw new Error("مش مدعوم: اسم الصوت «" + truncate(voice, 30) + "» مش صالح");
+    }
+    var filename = sanitizeFilename(args.filename, "wav", "techno-audio");
+    return { text: text, voice: voice, filename: filename };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4.6) صورة من وصف أو تعديل صورة مرفقة (Gemini image) — تتعرض وتنزل
+  // ---------------------------------------------------------------------------
+  var IMAGE_MAX_CHARS = 1500;
+  var IMAGE_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
+
+  function normalizeImageMime(mimeType) {
+    var m = String(mimeType || "").toLowerCase().split(";")[0].trim();
+    if (m === "image/jpg") m = "image/jpeg";
+    return m;
+  }
+
+  function imageExtFor(mimeType) {
+    var m = normalizeImageMime(mimeType);
+    if (m === "image/jpeg") return "jpg";
+    if (m === "image/webp") return "webp";
+    if (m === "image/gif") return "gif";
+    return "png";
+  }
+
+  function prepareImageRequest(args) {
+    args = args && typeof args === "object" ? args : {};
+    var prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
+    if (!prompt) throw new Error("اكتب وصف الصورة أو أمر التعديل");
+    if (prompt.length > IMAGE_MAX_CHARS) {
+      throw new Error("الوصف طويل أوي (" + prompt.length + " حرف، الحد " + IMAGE_MAX_CHARS + ")");
+    }
+    var editAttached = args.edit_attached === true || args.edit_attached === "true";
+    var base = sanitizeFilename(args.filename, "png", "techno-image").replace(/\.png$/i, "");
+    return { prompt: prompt, edit_attached: editAttached, base: base };
+  }
+
+  // بياخد رد Gemini للصور ويرجّع الصورة، أو يرمي «مش مدعوم»/«مش متأكد» صريح
+  function prepareImageFromGemini(geminiData, model) {
+    var cand = geminiData && geminiData.candidates && geminiData.candidates[0];
+    var parts = (cand && cand.content && cand.content.parts) || [];
+    var inline = null;
+    var texts = [];
+    parts.forEach(function (p) {
+      if (!p || typeof p !== "object") return;
+      if (typeof p.text === "string" && p.text.trim()) texts.push(p.text.trim());
+      if (!inline && p.inlineData && typeof p.inlineData.data === "string" && p.inlineData.data) inline = p.inlineData;
+    });
+    if (!inline) {
+      var blockReason = geminiData && geminiData.promptFeedback && geminiData.promptFeedback.blockReason;
+      var finish = cand && cand.finishReason;
+      if (blockReason || (finish && /SAFETY|PROHIBITED|BLOCKLIST|IMAGE_SAFETY/i.test(String(finish)))) {
+        throw new Error("مش متأكد: الموديل رفض يولّد الصورة دي (" + (blockReason || finish) + ")");
+      }
+      var extra = texts.length ? " (" + truncate(texts.join(" "), 80) + ")" : "";
+      throw new Error("مش مدعوم: الموديل " + (model || "الصور") + " ما رجّعش صورة" + extra);
+    }
+    var mime = normalizeImageMime(inline.mimeType);
+    if (!/^image\//.test(mime)) {
+      throw new Error("مش مدعوم: اللي رجع من Gemini مش صورة (" + (inline.mimeType || "بدون نوع") + ")");
+    }
+    var clean = String(inline.data).replace(/\s+/g, "");
+    var bytes = base64ToBytes(clean);
+    if (!bytes.length) throw new Error("مش متأكد: الصورة اللي رجعت من Gemini فاضية");
+    return { bytes: bytes, mimeType: mime, data_base64: clean };
+  }
+
+  function isSupportedImageType(mimeType) {
+    return IMAGE_TYPES.indexOf(normalizeImageMime(mimeType)) !== -1;
   }
 
   // ---------------------------------------------------------------------------
@@ -529,6 +731,16 @@
       effect: true,
       description: "ينشئ ملف جاهز للتنزيل باسم ومحتوى كاملين. الأنواع المسموحة: txt أو html أو csv. استخدمه لما المستخدم يطلب ملف أو جدول أو صفحة ينزّلها."
     },
+    create_audio: {
+      label: "إنشاء ملف صوتي",
+      effect: true,
+      description: "يولّد ملف صوتي WAV من نص (عربي أو أي لغة) بصوت بشري عن طريق Gemini TTS وينزّله للمستخدم. استخدمه لما المستخدم يطلب صوت أو تسجيل أو ملف يتسمع أو تعليق صوتي."
+    },
+    create_image: {
+      label: "إنشاء صورة",
+      effect: true,
+      description: "يولّد صورة جديدة من وصف بالعربي (أو أي لغة) عن طريق Gemini، أو يعدّل صورة بعتها المستخدم في الشات لو edit_attached=true (زي «خلي السما بنفسجي» أو «احذف اللافتة»). الصورة بتتعرض في الشات وبتنزل."
+    },
     remember_fact: {
       label: "حفظ معلومة في الذاكرة",
       effect: true,
@@ -582,6 +794,32 @@
           content: { type: "STRING", description: "محتوى الملف كامل" }
         },
         required: ["format", "content"]
+      }
+    },
+    {
+      name: "create_audio",
+      description: TOOLS.create_audio.description,
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          text: { type: "STRING", description: "النص اللي هيتقال في الصوت زي ما هو، بالعربي أو بأي لغة، من غير شرح أو علامات" },
+          filename: { type: "STRING", description: "اسم الملف من غير امتداد (اختياري)" },
+          voice: { type: "STRING", description: "اسم صوت من أصوات Gemini (اختياري، الافتراضي Kore؛ أمثلة: Puck, Charon, Fenrir, Aoede)" }
+        },
+        required: ["text"]
+      }
+    },
+    {
+      name: "create_image",
+      description: TOOLS.create_image.description,
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          prompt: { type: "STRING", description: "وصف الصورة المطلوبة أو أمر تعديل الصورة المرفقة، بنفس كلام المستخدم" },
+          filename: { type: "STRING", description: "اسم الملف من غير امتداد (اختياري)" },
+          edit_attached: { type: "BOOLEAN", description: "true لو المستخدم عايز يعدّل الصورة اللي بعتها في رسالته" }
+        },
+        required: ["prompt"]
       }
     },
     {
@@ -673,6 +911,96 @@
       };
     }
 
+    if (name === "create_audio") {
+      var audioReq = prepareAudioRequest(args);
+      if (typeof ctx.synthesize !== "function") throw new Error("توليد الصوت مش متاح في البيئة دي");
+      var audio;
+      try {
+        audio = await ctx.synthesize(audioReq);
+      } catch (err) {
+        throw new Error(err && err.message ? String(err.message) : "مش متأكد: الصوت ما اتولدش");
+      }
+      if (!audio || typeof audio !== "object" || audio.error) {
+        throw new Error(audio && audio.error ? String(audio.error) : "مش متأكد: الصوت ما اتولدش");
+      }
+      var audioBytes = audio.bytes instanceof Uint8Array ? audio.bytes : (audio.bytes ? new Uint8Array(audio.bytes) : new Uint8Array(0));
+      if (audioBytes.length <= 44) throw new Error("مش متأكد: الملف الصوتي رجع فاضي أو ناقص");
+      if (typeof ctx.download !== "function") throw new Error("التنزيل مش متاح في البيئة دي");
+      var audioSpec = {
+        filename: audioReq.filename,
+        format: "wav",
+        mimeType: "audio/wav",
+        bytes: audioBytes,
+        size_bytes: audioBytes.length
+      };
+      var adl = ctx.download(audioSpec);
+      return {
+        filename: audioSpec.filename,
+        format: "wav",
+        mimeType: "audio/wav",
+        voice: audioReq.voice,
+        model: audio.model || null,
+        sample_rate: audio.sampleRate || null,
+        duration_seconds: typeof audio.duration_seconds === "number" ? audio.duration_seconds : null,
+        size_bytes: audioSpec.size_bytes,
+        message: "الملف الصوتي جاهز: " + audioSpec.filename + " (" + audioSpec.size_bytes + " بايت)",
+        download_url: adl && adl.url ? adl.url : null
+      };
+    }
+
+    if (name === "create_image") {
+      var imgReq = prepareImageRequest(args);
+      if (typeof ctx.generateImage !== "function") throw new Error("توليد الصور مش متاح في البيئة دي");
+      var sourceImage = null;
+      if (imgReq.edit_attached) {
+        sourceImage = typeof ctx.getAttachedImage === "function" ? ctx.getAttachedImage() : null;
+        if (!sourceImage || !sourceImage.data || !sourceImage.mimeType) {
+          throw new Error("مش متأكد: مفيش صورة مرفقة في رسالتك أعدّلها");
+        }
+      }
+      var img;
+      try {
+        img = await ctx.generateImage({
+          prompt: imgReq.prompt,
+          filename: imgReq.base + ".png",
+          edit_attached: imgReq.edit_attached,
+          image: sourceImage
+        });
+      } catch (err) {
+        throw new Error(err && err.message ? String(err.message) : "مش متأكد: الصورة ما اتولدتش");
+      }
+      if (!img || typeof img !== "object" || img.error) {
+        throw new Error(img && img.error ? String(img.error) : "مش متأكد: الصورة ما اتولدتش");
+      }
+      var imgBytes = img.bytes instanceof Uint8Array ? img.bytes : (img.bytes ? new Uint8Array(img.bytes) : new Uint8Array(0));
+      if (imgBytes.length <= 32) throw new Error("مش متأكد: الصورة رجعت فاضية أو ناقصة");
+      if (typeof ctx.download !== "function") throw new Error("التنزيل مش متاح في البيئة دي");
+      var imgMime = normalizeImageMime(img.mimeType) || "image/png";
+      if (!/^image\//.test(imgMime)) imgMime = "image/png";
+      var imgExt = imageExtFor(imgMime);
+      var imgFilename = imgReq.base + "." + imgExt;
+      var imgSpec = {
+        filename: imgFilename,
+        format: imgExt,
+        mimeType: imgMime,
+        bytes: imgBytes,
+        size_bytes: imgBytes.length
+      };
+      var idl = ctx.download(imgSpec);
+      var imgB64 = typeof img.data_base64 === "string" && img.data_base64 ? img.data_base64 : bytesToBase64(imgBytes);
+      return {
+        filename: imgFilename,
+        format: imgExt,
+        mimeType: imgMime,
+        edited: !!sourceImage,
+        model: img.model || null,
+        size_bytes: imgSpec.size_bytes,
+        message: (sourceImage ? "الصورة المعدلة جاهزة: " : "الصورة جاهزة: ") + imgFilename + " (" + imgSpec.size_bytes + " بايت)",
+        download_url: idl && idl.url ? idl.url : null,
+        image_data_url: "data:" + imgMime + ";base64," + imgB64
+      };
+    }
+
     if (name === "remember_fact") {
       if (typeof ctx.remember !== "function") throw new Error("الذاكرة مش متاحة في البيئة دي");
       var patch = {};
@@ -726,6 +1054,8 @@
     if (name === "calculate") return "راجع كتابة المعادلة وجرّب تاني، أو احسبها على الآلة الحاسبة";
     if (name === "convert_units") return "اتأكد من أسماء الوحدتين (زي km أو kg أو c) وجرّب تاني";
     if (name === "create_file") return "اضغط «نزّل تاني»، أو اطلب الملف تاني بمحتوى أقصر";
+    if (name === "create_audio") return "جرّب اسم صوت تاني (زي Kore أو Puck) أو قصّر النص، ولو لسه مش مدعوم متقولش إن الصوت اتولد";
+    if (name === "create_image") return "جرّب وصف أقصر أو أوضح، أو ارفع صورة تانية، ولو لسه مش مدعوم متقولش إن الصورة اتولدت";
     if (name === "remember_fact") return "افتح لوحة «الذاكرة» وقول «افتكر إن…» تاني";
     if (name === "wikipedia_lookup") return "جرّب تكتب الموضوع بكلمات تانية، أو دوّر في مصدر تاني";
     return VERIFY_FALLBACK;
@@ -749,6 +1079,14 @@
       return uncertain("الأداة ما أنتجتش أي نتيجة");
     }
     if (typeof result.error === "string" && result.error) {
+      if ((name === "create_audio" || name === "create_image") && /مش مدعوم|مش متأكد/.test(result.error)) {
+        return {
+          status: "uncertain",
+          verified: false,
+          line: result.error,
+          fallback: verifyFallback(name)
+        };
+      }
       return uncertain("الأداة ما أنتجتش نتيجة (" + truncate(result.error, 120) + ")");
     }
 
@@ -781,6 +1119,28 @@
       return verified("الملف اتولد: " + result.filename + " وحجمه " + result.size_bytes + " بايت — اضغط «نزّل تاني» أو افتحه من التنزيل");
     }
 
+    if (name === "create_audio") {
+      if (!result.filename || !(result.size_bytes > 44)) {
+        return uncertain("الملف الصوتي مش باين إنه اتولد");
+      }
+      if (!result.download_url) {
+        return uncertain("الملف الصوتي اتجهّز بس مفيش لينك تنزيل");
+      }
+      var dur = result.duration_seconds ? (" ومده حوالي " + result.duration_seconds + " ثانية") : "";
+      return verified("الملف الصوتي اتولد: " + result.filename + " وحجمه " + result.size_bytes + " بايت" + dur + " — اضغط «نزّل الصوت تاني» واسمعه");
+    }
+
+    if (name === "create_image") {
+      if (!result.filename || !(result.size_bytes > 32)) {
+        return uncertain("الصورة مش باينة إنها اتولدت");
+      }
+      if (!result.download_url) {
+        return uncertain("الصورة اتجهّزت بس مفيش لينك تنزيل");
+      }
+      var editedNote = result.edited ? " (معدلة من صورتك)" : "";
+      return verified("الصورة اتولدت: " + result.filename + " وحجمها " + result.size_bytes + " بايت" + editedNote + " — اضغط «نزّل الصورة تاني» أو افتحها من التنزيل");
+    }
+
     if (name === "remember_fact") {
       if (result.saved !== true) return uncertain("الذاكرة ما أكدتش إن الحقيقة اتحفظت");
       return verified((result.message || "اتحفظت") + " — افتح لوحة «الذاكرة» وهتلاقيها");
@@ -805,6 +1165,8 @@
     if (name === "calculate") return "نتأكد إن الحساب رجّع رقم صالح ونعرض الناتج عشان تراجعه";
     if (name === "convert_units") return "نتأكد إن التحويل رجّع رقم صالح ونعرض الناتج عشان تراجعه";
     if (name === "create_file") return "نتأكد إن الملف اتولد باسمه وحجمه أكبر من صفر وفيه لينك تنزيل";
+    if (name === "create_audio") return "نتأكد إن الملف الصوتي اتولد باسمه وحجمه أكبر من صفر وفيه لينك تنزيل يتسمع";
+    if (name === "create_image") return "نتأكد إن الصورة اتولدت باسمها وحجمها أكبر من صفر وفيه لينك تنزيل وتتعرض في الشات";
     if (name === "remember_fact") return "نتأكد إن الحقيقة اتحفظت في الذاكرة وهتلاقيها في لوحة «الذاكرة»";
     if (name === "wikipedia_lookup") return "نتأكد إن ويكيبيديا رجّعت ملخص ومصدر (لينك) تقدر تفتحه";
     return "نتأكد إن الأداة رجّعت نتيجة؛ ولو ما أنتجتش نتيجة نقول «مش متأكد» ونديك خطوة بديلة";
@@ -834,6 +1196,8 @@
     if (name === "calculate") return (result.expression || "") + " = " + (result.formatted || "");
     if (name === "convert_units") return result.formatted || "";
     if (name === "create_file") return result.message || "";
+    if (name === "create_audio") return result.message || "";
+    if (name === "create_image") return result.message || "";
     if (name === "remember_fact") return result.message || "";
     if (name === "wikipedia_lookup") {
       return result.found ? ("ملخص من ويكيبيديا: " + result.title) : (result.message || "مش متأكد");
@@ -888,8 +1252,23 @@
       else contents.push({ role: role, parts: [part] });
     }
 
+    // نتيجة أداة للصور ممكن تكون فيها data URL كبير — بنبعته للموديل من غير البايتات
+    function resultForModel(name, result) {
+      if (!result || typeof result !== "object") return result === undefined ? null : result;
+      if (name !== "create_image" && name !== "create_audio") return result;
+      var copy = {};
+      Object.keys(result).forEach(function (k) {
+        if (k === "image_data_url" || k === "download_url" || k === "bytes") return;
+        copy[k] = result[k];
+      });
+      return copy;
+    }
+
     list.forEach(function (m) {
       if (m.role === "user") {
+        if (m.image && typeof m.image === "object" && typeof m.image.data === "string" && m.image.data && m.image.mimeType) {
+          pushPart("user", { inlineData: { mimeType: String(m.image.mimeType), data: m.image.data } });
+        }
         var t = typeof m.text === "string" ? m.text.trim().slice(0, 4000) : "";
         if (t) pushPart("user", { text: t });
       } else if (m.role === "assistant") {
@@ -897,12 +1276,16 @@
         if (a) pushPart("model", { text: a });
       } else if (m.role === "tool_call") {
         if (typeof m.name === "string" && m.name) {
-          pushPart("model", {
-            functionCall: {
-              name: m.name,
-              args: (m.args && typeof m.args === "object") ? m.args : {}
-            }
-          });
+          var fc = {
+            name: m.name,
+            args: (m.args && typeof m.args === "object") ? m.args : {}
+          };
+          if (typeof m.id === "string" && m.id) fc.id = m.id;
+          var fcPart = { functionCall: fc };
+          if (typeof m.thoughtSignature === "string" && m.thoughtSignature) {
+            fcPart.thoughtSignature = m.thoughtSignature;
+          }
+          pushPart("model", fcPart);
         }
       } else if (m.role === "tool_result") {
         if (typeof m.name === "string" && m.name) {
@@ -911,7 +1294,7 @@
             var err = m.result && m.result.error ? m.result.error : "التنفيذ مشي كده";
             response = { error: err };
           } else {
-            response = { result: m.result === undefined ? null : m.result };
+            response = { result: resultForModel(m.name, m.result) };
           }
           if (m.verification && typeof m.verification === "object" && m.verification.line) {
             response.verification = m.verification.line;
@@ -919,7 +1302,9 @@
               response.fallback = m.verification.fallback;
             }
           }
-          pushPart("user", { functionResponse: { name: m.name, response: response } });
+          var fr = { name: m.name, response: response };
+          if (typeof m.id === "string" && m.id) fr.id = m.id;
+          pushPart("user", { functionResponse: fr });
         }
       }
     });
@@ -1007,12 +1392,274 @@
     return Math.min(PULL_MAX, Math.round(delta * 0.5));
   }
 
+  // ---------------------------------------------------------------------------
+  // 14) كتل الكود في الردود: تقطيع النص لـ نص + بلوكات بين ```
+  // ---------------------------------------------------------------------------
+  function cleanCodeLang(info) {
+    var first = String(info || "").trim().split(/\s+/)[0] || "";
+    return first.replace(/[^A-Za-z0-9_+#.-]/g, "").slice(0, 16);
+  }
+
+  function parseReplySegments(text) {
+    if (typeof text !== "string" || !text) return [];
+    var lines = text.replace(/\r\n?/g, "\n").split("\n");
+    var segments = [];
+    var buffer = [];
+    var codeLines = [];
+    var lang = "";
+    var inCode = false;
+
+    function flushText() {
+      if (!buffer.length) return;
+      var value = buffer.join("\n").replace(/^\n+/, "").replace(/\n+$/, "");
+      if (value) segments.push({ type: "text", text: value });
+      buffer = [];
+    }
+
+    function flushCode() {
+      var code = codeLines.join("\n").replace(/\n+$/, "");
+      segments.push({ type: "code", lang: lang, code: code });
+      codeLines = [];
+      lang = "";
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var m = /^\s*```(.*)$/.exec(line);
+      if (m) {
+        if (!inCode) {
+          flushText();
+          inCode = true;
+          lang = cleanCodeLang(m[1]);
+          codeLines = [];
+        } else if (!m[1].trim()) {
+          flushCode();
+          inCode = false;
+        } else {
+          codeLines.push(line);
+        }
+        continue;
+      }
+      if (inCode) codeLines.push(line);
+      else buffer.push(line);
+    }
+    if (inCode) flushCode();
+    else flushText();
+    return segments;
+  }
+
+  function plainReplyText(text) {
+    var segments = parseReplySegments(text);
+    var parts = [];
+    for (var i = 0; i < segments.length; i++) {
+      if (segments[i].type === "text") parts.push(segments[i].text);
+    }
+    return parts.join("\n").trim();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 15) الحسابات والمزامنة (Supabase) — منطق خالص من غير أي شبكة
+  // ---------------------------------------------------------------------------
+  function normalizeEmail(email) {
+    return String(email == null ? "" : email).trim().toLowerCase();
+  }
+
+  function isValidEmail(email) {
+    var e = normalizeEmail(email);
+    return e.length >= 3 && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+  }
+
+  function memoryToRows(memory) {
+    var m = normalizeMemory(memory);
+    var rows = [];
+    if (m.name) rows.push({ key: "name", value: m.name });
+    m.facts.forEach(function (f, i) {
+      if (f && f.text) rows.push({ key: "fact:" + i, value: f.text });
+    });
+    return rows;
+  }
+
+  function rowsToMemory(rows) {
+    var mem = normalizeMemory(null);
+    if (!Array.isArray(rows)) return mem;
+    rows.forEach(function (r) {
+      if (!r || typeof r !== "object") return;
+      var key = typeof r.key === "string" ? r.key : "";
+      var value = typeof r.value === "string" ? r.value : "";
+      if (!key || !value) return;
+      if (key === "name") {
+        if (!mem.name) mem.name = value.trim().slice(0, 80);
+      } else if (key.indexOf("fact:") === 0) {
+        var text = value.trim().slice(0, 300);
+        if (text && !mem.facts.some(function (x) { return x.text === text; })) {
+          mem.facts.push({ text: text, at: typeof r.updated_at === "string" ? r.updated_at : "" });
+        }
+      }
+    });
+    mem.facts = mem.facts.slice(-MAX_FACTS);
+    return mem;
+  }
+
+  function mergeMemory(localMemory, remoteMemory) {
+    var a = normalizeMemory(localMemory);
+    var b = normalizeMemory(remoteMemory);
+    var out = normalizeMemory(null);
+    out.name = a.name || b.name;
+    var seen = {};
+    a.facts.concat(b.facts).forEach(function (f) {
+      if (!f || !f.text || seen[f.text]) return;
+      seen[f.text] = true;
+      out.facts.push({ text: f.text, at: f.at || "" });
+    });
+    out.facts = out.facts.slice(-MAX_FACTS);
+    return out;
+  }
+
+  function historyToMessageRows(historyList, userId, chatId, now) {
+    var list = Array.isArray(historyList) ? historyList : [];
+    var base = now instanceof Date ? now.getTime() : (now ? new Date(now).getTime() : Date.now());
+    if (!isFinite(base)) base = Date.now();
+    var rows = [];
+    list.forEach(function (m, i) {
+      if (!m || typeof m !== "object" || typeof m.role !== "string" || !m.role) return;
+      rows.push({
+        chat_id: chatId || null,
+        user_id: userId || null,
+        role: m.role,
+        content: m,
+        created_at: new Date(base + i).toISOString()
+      });
+    });
+    return rows;
+  }
+
+  function rowsToHistory(rows) {
+    if (!Array.isArray(rows)) return [];
+    var out = [];
+    rows.forEach(function (r) {
+      var c = r && r.content && typeof r.content === "object" ? r.content : null;
+      if (c && typeof c.role === "string" && c.role) out.push(c);
+    });
+    return out;
+  }
+
+  function chatTitleFromHistory(historyList) {
+    var list = Array.isArray(historyList) ? historyList : [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (m && m.role === "user" && typeof m.text === "string" && m.text.trim()) {
+        return truncate(m.text.trim().replace(/\s+/g, " "), 60);
+      }
+    }
+    return "محادثة تكنو";
+  }
+
+  function isAdminEmail(email, adminEmail) {
+    var a = normalizeEmail(adminEmail);
+    if (!a) return false;
+    return normalizeEmail(email) === a;
+  }
+
+  function parseContentRangeTotal(header) {
+    if (typeof header !== "string") return null;
+    var m = /\/(\d+)\s*$/.exec(header.trim());
+    if (!m) return null;
+    var n = parseInt(m[1], 10);
+    return isFinite(n) ? n : null;
+  }
+
+  function aggregateAdminSummary(input) {
+    var data = input && typeof input === "object" ? input : {};
+    var users = Array.isArray(data.users) ? data.users : [];
+    var profiles = Array.isArray(data.profiles) ? data.profiles : [];
+    var chats = Array.isArray(data.chats) ? data.chats : [];
+    var messages = Array.isArray(data.messages) ? data.messages : [];
+    var profileById = {};
+    profiles.forEach(function (p) {
+      if (p && p.user_id) profileById[p.user_id] = p;
+    });
+
+    var rows = {};
+    var globalLast = null;
+    function newer(a, b) {
+      if (!a) return b || null;
+      if (!b) return a;
+      var ta = new Date(a).getTime(), tb = new Date(b).getTime();
+      if (!isFinite(ta)) return b;
+      if (!isFinite(tb)) return a;
+      return tb > ta ? b : a;
+    }
+    function touch(obj, iso) {
+      if (!iso || typeof iso !== "string") return;
+      obj.lastActivity = newer(obj.lastActivity, iso);
+      globalLast = newer(globalLast, iso);
+    }
+    function ensure(id) {
+      if (!rows[id]) rows[id] = { id: id, email: "", name: "", chats: 0, messages: 0, lastActivity: null };
+      return rows[id];
+    }
+
+    users.forEach(function (u) {
+      if (!u || !u.id) return;
+      var r = ensure(u.id);
+      if (typeof u.email === "string") r.email = u.email;
+      var prof = profileById[u.id];
+      if (prof && typeof prof.name === "string" && prof.name) r.name = prof.name;
+      else if (u.user_metadata && typeof u.user_metadata.name === "string" && u.user_metadata.name) r.name = u.user_metadata.name;
+      touch(r, u.last_sign_in_at);
+      touch(r, u.created_at);
+    });
+    profiles.forEach(function (p) {
+      if (!p || !p.user_id) return;
+      var r = ensure(p.user_id);
+      if ((!r.name || !r.name.trim()) && typeof p.name === "string" && p.name.trim()) r.name = p.name.trim();
+      touch(r, p.created_at);
+    });
+    chats.forEach(function (c) {
+      if (!c || !c.user_id) return;
+      var r = ensure(c.user_id);
+      r.chats += 1;
+      touch(r, c.updated_at);
+    });
+    messages.forEach(function (m) {
+      if (!m || !m.user_id) return;
+      var r = ensure(m.user_id);
+      r.messages += 1;
+      touch(r, m.created_at);
+    });
+
+    var list = Object.keys(rows).map(function (k) { return rows[k]; });
+    list.sort(function (a, b) {
+      var ta = a.lastActivity ? new Date(a.lastActivity).getTime() : 0;
+      var tb = b.lastActivity ? new Date(b.lastActivity).getTime() : 0;
+      if (!isFinite(ta)) ta = 0;
+      if (!isFinite(tb)) tb = 0;
+      if (tb !== ta) return tb - ta;
+      return String(a.email || "").localeCompare(String(b.email || ""));
+    });
+
+    var totalUsers = typeof data.totalUsers === "number" && data.totalUsers >= 0 ? data.totalUsers : list.length;
+    var totalChats = typeof data.totalChats === "number" && data.totalChats >= 0 ? data.totalChats : chats.length;
+    var totalMessages = typeof data.totalMessages === "number" && data.totalMessages >= messages.length ? data.totalMessages : messages.length;
+
+    return {
+      totals: { users: totalUsers, chats: totalChats, messages: totalMessages },
+      lastActivity: globalLast,
+      users: list
+    };
+  }
+
   return {
     MAX_FILE_CHARS: MAX_FILE_CHARS,
     MAX_FACTS: MAX_FACTS,
     TOOLS: TOOLS,
     TOOL_DECLARATIONS: TOOL_DECLARATIONS,
     FILE_FORMATS: FILE_FORMATS,
+    TTS_DEFAULT_VOICE: TTS_DEFAULT_VOICE,
+    TTS_MAX_CHARS: TTS_MAX_CHARS,
+    TTS_VOICES: TTS_VOICES,
+    IMAGE_MAX_CHARS: IMAGE_MAX_CHARS,
+    IMAGE_TYPES: IMAGE_TYPES,
     isKnownTool: isKnownTool,
     requiresApproval: requiresApproval,
     approvalDecision: approvalDecision,
@@ -1032,6 +1679,17 @@
     evaluateExpression: evaluateExpression,
     convertUnits: convertUnits,
     prepareFile: prepareFile,
+    prepareAudioRequest: prepareAudioRequest,
+    prepareAudioFromTts: prepareAudioFromTts,
+    prepareImageRequest: prepareImageRequest,
+    prepareImageFromGemini: prepareImageFromGemini,
+    normalizeImageMime: normalizeImageMime,
+    imageExtFor: imageExtFor,
+    isSupportedImageType: isSupportedImageType,
+    pcm16ToWav: pcm16ToWav,
+    parseSampleRate: parseSampleRate,
+    base64ToBytes: base64ToBytes,
+    bytesToBase64: bytesToBase64,
     sanitizeFilename: sanitizeFilename,
     wikipediaLookup: wikipediaLookup,
     mergeAndResample: mergeAndResample,
@@ -1040,6 +1698,19 @@
     PULL_THRESHOLD: PULL_THRESHOLD,
     PULL_MAX: PULL_MAX,
     parseStoredChat: parseStoredChat,
-    pullDistance: pullDistance
+    pullDistance: pullDistance,
+    parseReplySegments: parseReplySegments,
+    plainReplyText: plainReplyText,
+    normalizeEmail: normalizeEmail,
+    isValidEmail: isValidEmail,
+    memoryToRows: memoryToRows,
+    rowsToMemory: rowsToMemory,
+    mergeMemory: mergeMemory,
+    historyToMessageRows: historyToMessageRows,
+    rowsToHistory: rowsToHistory,
+    chatTitleFromHistory: chatTitleFromHistory,
+    isAdminEmail: isAdminEmail,
+    parseContentRangeTotal: parseContentRangeTotal,
+    aggregateAdminSummary: aggregateAdminSummary
   };
 });
