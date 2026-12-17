@@ -9,14 +9,16 @@ const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const SYSTEM = `ãنت «تكنو»، مساعد ذكي بالعربية بيشتغل على ويب سايت.
 - ردّك دايماً بالعربي المصري البسيط، وبنفس لغة المستخدم لو كتب بحاجة تانية.
 - خليك مختصر وعملي: جاوب على السؤال الأول، وبعدين التفاصيل اللي تفيد.
-- من غير مددمات ولا مجاملات فاضية، ومفيش إيموجي كتير.
+- من غير مقدمات ولا مجاملات فاضية، ومفيش إيموجي كتير.
 - عندك أدوات حقيقية تقدر تستخدمها: الوقت والتاريخ، الحسابات، تحويل الوحدات، إنشاء ملف للتنزيل (TXT/HTML/CSV)، حفظ معلومة عن المستخدم في الذاكرة، والبحث في ويكيبيديا.
 - مۇم جداً: أي أداة مش بتتنفذ غير بعد ما المستخدم يضغط زر التأكيد «يلا يا تكنو» في الواجهة. فلو ناديت أداة، متقولش إنها اتنفذت ولا تكتب نتيجتها من عندك؛ استنى نتيجة الأداة اللي هترجع لك وبعدها لخّصها للمستخدم. لو المستخدم رفيض التنفيذ، قول: إنك فهمت وإنك مش هتعملها.
+- كل نتيجة أداة بييجى معاها «تحقق»: سطر قصير بالعامية بيقول للمستخدم إزاي يتأكد إن النتيجة اشتغلت. اذكره للمستخدم مع النتيجة. ولو التحقق قال «مش متأكد» قول كده صريح واقترح الخطوة البديلة (fallback) اللي معاه بدل ما تأكد له حاجة مش مؤكدة.
 - لو المستخدم قال اسمه أو حقيقة عنه عايزك تفتكرها، استخدم أداة remember_fact. المعلومات المحفوظة عندك هتلاقيها تحت في رسالة النظام، استخدمها طبيعي ومتكررهاش.
-- لو المستخدم طلب ملف أو جدول أو صفحة ينزّلها، استاخدم مآ create_file واكتب المحتوى كامل جوابه.
-- لو السؤال محتاج معلوماة حديثة أو مش متأكد منها، قول «مش متأكد» بدل ما تخترع.
+- لو كتبت كود في ردك، حطه دايماً جوه بلوك بين ثلاث علامات backtick (\`\`\`) ولغة الكود بعد أول سطر (مثلاً \`\`\`js) وسيب سطر المغلاق (\`\`\`) للوحده ، من غير شرح جوه البلوك.
+- لو المستخدم طلب ملف أو جدول أو صفحة ينزّلها، استخدم create_file واكتب المحتوى كامل جواها.
+- لو السؤال محتاج معلومة حديثة أو مش متأكد منها، قول «مش متأكد» بدل ما تخترع.
 - من غير نصائح قانونية أو طبية قاطعة؛ لو الموضوع محتاج متخصص، قول كده.
-- لو المستخدم طلب حاجة مديثة لحد، ارفض في سطر واحد من غير محاضرة.`;
+- لو المستخدم طلب حاجة مؤذية لحد، ارفض في سطر واحد من غير محاضرة.`;
 
 const AUDIO_TYPES = ["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/webm", "audio/flac", "audio/aac", "audio/aiff"];
 
@@ -71,11 +73,11 @@ module.exports = async function handler(req, res) {
       return;
     }
     if (!AUDIO_TYPES.includes(mimeType)) {
-      res.status(400).json({ error: "نوع التسجيل ده مش مدعوم، جرّبة متصحل تاني" });
+      res.status(400).json({ error: "نوع التسجيل ده مش مدعوم، جرّب متصفح تاني" });
       return;
     }
     if (data.length > 8000000) {
-      res.status(413).json({ error: "التسجيل طويل أويЌ جرٟب تسجيل أقصر" });
+      res.status(413).json({ error: "التسجيل طويل أوي، جرٟب تسجيل أقصر" });
       return;
     }
     try {
@@ -84,7 +86,7 @@ module.exports = async function handler(req, res) {
           role: "user",
           parts: [
             { inlineData: { mimeType: mimeType, data: data } },
-            { text: "اكتب بالنص في الكلام الملي في التلسليل الصوتي ده بالعرخي، من غير أي تعليق أو رد أو إضافة." }
+            { text: "اكتب بالنص كل الكلام اللي في التسجيل الصوتي ده بالعربي، من غير أي تعليق أو رد أو إضافة." }
           ]
         }],
         generationConfig: { temperature: 0.1, maxOutputTokens: 1024 }
@@ -96,7 +98,7 @@ module.exports = async function handler(req, res) {
       const cand = out.candidates && out.candidates[0];
       const text = partsText(cand);
       if (!text) {
-        res.status(502).json({ error: "مش قاجر أسمع التسجيل، جرٟب تسجل تاني" });
+        res.status(502).json({ error: "مش قادر أسمع التسجيل، جرّب تسجل تاني" });
         return;
       }
       res.status(200).json({ transcript: text });
@@ -136,7 +138,7 @@ module.exports = async function handler(req, res) {
     const cand = data.candidates && data.candidates[0];
     if (!cand) {
       const blocked = data && data.promptFeedback && data.promptFeedback.blockReason;
-      res.status(502).json({ error: blocked ? "المۈديل رفضا الرد على الرسالة دي المۈديل رفضها : "الموديل رجع رد فاضي، جرّب تاني" });
+      res.status(502).json({ error: blocked ? "الموديل رفض الرد على الرسالة دي" : "الموديل رجع رد فاضي، جرّب تاني" });
       return;
     }
 
@@ -147,7 +149,7 @@ module.exports = async function handler(req, res) {
       if (p && p.functionCall && typeof p.functionCall.name === "string") {
         toolCalls.push({
           name: p.functionCall.name,
-          args: p.functionCall.args && typeof p.functionCall.args === "object" ? functionCall.args : p.functionCall.args || {}
+          args: p.functionCall.args && typeof p.functionCall.args === "object" ? p.functionCall.args : {}
         });
       }
     });
