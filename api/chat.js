@@ -1,29 +1,37 @@
 // تكنو — الرد على رسالة الشات عن طريق Gemini
-// الممтاح بيتقرا من مѪغۊر البيئة GEMINI_API_KEY (تحطه في إعدادات Vercel)
+// المفتاح بيتقرا من متغير البيئة GEMINI_API_KEY (تحطه في إعدادات Vercel)
 // الأدوات وتعريفاتها وقاعدة الموافقة في techno-core.js (مشتركة مع الواجهة)
 
 const core = require("../techno-core.js");
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const TTS_DEFAULT_MODEL = "gemini-2.5-flash-preview-tts";
+const TTS_FALLBACK_MODELS = ["gemini-2.5-pro-preview-tts"];
+const IMAGE_DEFAULT_MODEL = "gemini-2.5-flash-image";
+const IMAGE_FALLBACK_MODELS = ["gemini-2.5-flash-image-preview", "gemini-2.0-flash-preview-image-generation"];
 
-const SYSTEM = `ãنت «تكنو»، مساعد ذكي بالعربية بيشتغل على ويب سايت.
+const SYSTEM = `أنت «تكنو»، مساعد ذكي بالعربية بيشتغل على ويب سايت.
 - ردّك دايماً بالعربي المصري البسيط، وبنفس لغة المستخدم لو كتب بحاجة تانية.
 - خليك مختصر وعملي: جاوب على السؤال الأول، وبعدين التفاصيل اللي تفيد.
 - من غير مقدمات ولا مجاملات فاضية، ومفيش إيموجي كتير.
-- عندك أدوات حقيقية تقدر تستخدمها: الوقت والتاريخ، الحسابات، تحويل الوحدات، إنشاء ملف للتنزيل (TXT/HTML/CSV)، حفظ معلومة عن المستخدم في الذاكرة، والبحث في ويكيبيديا.
-- مۇم جداً: أي أداة مش بتتنفذ غير بعد ما المستخدم يضغط زر التأكيد «يلا يا تكنو» في الواجهة. فلو ناديت أداة، متقولش إنها اتنفذت ولا تكتب نتيجتها من عندك؛ استنى نتيجة الأداة اللي هترجع لك وبعدها لخّصها للمستخدم. لو المستخدم رفيض التنفيذ، قول: إنك فهمت وإنك مش هتعملها.
-- كل نتيجة أداة بييجى معاها «تحقق»: سطر قصير بالعامية بيقول للمستخدم إزاي يتأكد إن النتيجة اشتغلت. اذكره للمستخدم مع النتيجة. ولو التحقق قال «مش متأكد» قول كده صريح واقترح الخطوة البديلة (fallback) اللي معاه بدل ما تأكد له حاجة مش مؤكدة.
+- عندك أدوات حقيقية تقدر تستخدمها: الوقت والتاريخ، الحسابات، تحويل الوحدات، إنشاء ملف للتنزيل (TXT/HTML/CSV)، إنشاء ملف صوتي WAV من نص (create_audio)، إنشاء صورة أو تعديل صورة مرفقة (create_image)، حفظ معلومة عن المستخدم في الذاكرة، والبحث في ويكيبيديا.
+- مهم جداً: أي أداة مش بتتنفذ غير بعد ما المستخدم يضغط زر التأكيد «يلا يا تكنو» في الواجهة. فلو ناديت أداة، متقولش إنها اتنفذت ولا تكتب نتيجتها من عندك؛ استنى نتيجة الأداة اللي هترجع لك وبعدها لخّصها للمستخدم. لو المستخدم رفض التنفيذ، قول إنك فهمت وإنك مش هتعملها.
+- كل نتيجة أداة بييجي معاها «تحقق»: سطر قصير بالعامية بيقول للمستخدم إزاي يتأكد إن النتيجة اشتغلت. اذكره للمستخدم مع النتيجة. ولو التحقق قال «مش متأكد» قول كده صريح واقترح الخطوة البديلة (fallback) اللي معاه بدل ما تأكد له حاجة مش مؤكدة.
 - لو المستخدم قال اسمه أو حقيقة عنه عايزك تفتكرها، استخدم أداة remember_fact. المعلومات المحفوظة عندك هتلاقيها تحت في رسالة النظام، استخدمها طبيعي ومتكررهاش.
-- لو كتبت كود في ردك، حطه دايماً جوه بلوك بين ثلاث علامات backtick (\`\`\`) ولغة الكود بعد أول سطر (مثلاً \`\`\`js) وسيب سطر المغلاق (\`\`\`) للوحده ، من غير شرح جوه البلوك.
+- لو كتبت كود في ردك، حطه دايماً جوه بلوك بين ثلاث علامات backtick (\`\`\`) ولغة الكود بعد أول سطر (مثلاً \`\`\`js) وسيب سطر الإغلاق (\`\`\`) لوحده، من غير شرح جوه البلوك.
 - لو المستخدم طلب ملف أو جدول أو صفحة ينزّلها، استخدم create_file واكتب المحتوى كامل جواها.
+- لو المستخدم طلب ملف صوتي أو تسجيل أو حاجة تتسمع، استخدم create_audio واكتب النص المطلوب نطقه زي ما هو (من غير شرح أو علامات)، ولو المستخدم حدد اسم صوت أو اسم ملف حطه. ولو الأداة رجّعت «مش مدعوم» أو «مش متأكد» قول ده صريح للمستخدم ومتأكدش إن الصوت اتولد.
+- لو المستخدم طلب صورة أو رسم أو تصميم، استخدم create_image واكتب الوصف زي ما المستخدم قاله (أو أوضح شوية من غير ما تغيّر طلبه).
+- لو المستخدم بعت صورة مع الرسالة وعايز يعدّلها (زي «خلي السما بنفسجي» أو «احذف اللافتة»)، استخدم create_image وحط أمر التعديل في prompt و edit_attached=true. لو الأداة رجّعت «مش مدعوم» أو «مش متأكد» قول ده صريح للمستخدم ومتأكدش إن الصورة اتعدلت.
 - لو السؤال محتاج معلومة حديثة أو مش متأكد منها، قول «مش متأكد» بدل ما تخترع.
 - من غير نصائح قانونية أو طبية قاطعة؛ لو الموضوع محتاج متخصص، قول كده.
 - لو المستخدم طلب حاجة مؤذية لحد، ارفض في سطر واحد من غير محاضرة.`;
 
 const AUDIO_TYPES = ["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/webm", "audio/flac", "audio/aac", "audio/aiff"];
 
-async function callGemini(key, payload) {
-  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(key);
+async function callGemini(key, payload, model) {
+  const chosen = model || MODEL;
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + chosen + ":generateContent?key=" + encodeURIComponent(key);
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -38,6 +46,42 @@ function geminiError(status, data) {
   if (status === 429) return "الحد المجاني لـ Gemini خلص مؤقتاً، جرّب بعد شوية";
   const msg = data && data.error && data.error.message;
   return msg ? String(msg).slice(0, 300) : "فشل الاتصال بالموديل";
+}
+
+function imageModels() {
+  const list = [];
+  [process.env.GEMINI_IMAGE_MODEL, IMAGE_DEFAULT_MODEL].concat(IMAGE_FALLBACK_MODELS).forEach(function (m) {
+    if (m && list.indexOf(m) === -1) list.push(m);
+  });
+  return list;
+}
+
+function imageErrorFor(status, msg, model) {
+  if (status === 429) return "مش متأكد: الحد المجاني لـ Gemini خلص مؤقتاً، جرّب بعد شوية";
+  if (status === 400 || status === 403 || status === 404) {
+    return "مش مدعوم: النموذج " + model + " مش مدعوم لتوليد الصور في Gemini (" + msg + ")";
+  }
+  return "مش متأكد: Gemini مردّش على طلب الصورة (" + msg + ")";
+}
+
+function ttsModels() {
+  const list = [];
+  [process.env.GEMINI_TTS_MODEL, TTS_DEFAULT_MODEL].concat(TTS_FALLBACK_MODELS).forEach(function (m) {
+    if (m && list.indexOf(m) === -1) list.push(m);
+  });
+  return list;
+}
+
+function isModelMissing(status, msg) {
+  return status === 404 || /not found|not exist|not supported for generateContent|not supported for this model/i.test(String(msg || ""));
+}
+
+function ttsErrorFor(status, msg, voice, model) {
+  if (status === 429) return "مش متأكد: الحد المجاني لـ Gemini خلص مؤقتاً، جرّب بعد شوية";
+  if (status === 400 || status === 403 || status === 404) {
+    return "مش مدعوم: الصوت «" + voice + "» أو النموذج " + model + " مش مدعوم في Gemini (" + msg + ")";
+  }
+  return "مش متأكد: Gemini مردّش على طلب الصوت (" + msg + ")";
 }
 
 function partsText(cand) {
@@ -77,7 +121,7 @@ module.exports = async function handler(req, res) {
       return;
     }
     if (data.length > 8000000) {
-      res.status(413).json({ error: "التسجيل طويل أوي، جرٟب تسجيل أقصر" });
+      res.status(413).json({ error: "التسجيل طويل أوي، جرّب تسجيل أقصر" });
       return;
     }
     try {
@@ -105,6 +149,154 @@ module.exports = async function handler(req, res) {
     } catch (e) {
       res.status(502).json({ error: "حصل خطأ في الاتصال، جرّب تاني" });
     }
+    return;
+  }
+
+  // ---- وضع توليد الصوت: يأخد نص ويرجع WAV (Gemini TTS) ----
+  if (body.mode === "tts") {
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const voice = (typeof body.voice === "string" && body.voice.trim()) ? body.voice.trim() : core.TTS_DEFAULT_VOICE;
+    if (!text) {
+      res.status(400).json({ error: "اكتب النص اللي عايز أحوّله لصوت" });
+      return;
+    }
+    if (text.length > core.TTS_MAX_CHARS) {
+      res.status(400).json({ error: "النص طويل أوي على الصوت (" + text.length + " حرف، الحد " + core.TTS_MAX_CHARS + ")" });
+      return;
+    }
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(voice)) {
+      res.status(400).json({ error: "مش مدعوم: اسم الصوت «" + String(voice).slice(0, 40) + "» مش صالح" });
+      return;
+    }
+    const ttsPayload = {
+      contents: [{ role: "user", parts: [{ text: text }] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
+      }
+    };
+    let lastError = null;
+    let done = null;
+    for (const model of ttsModels()) {
+      let r;
+      try {
+        r = await callGemini(key, ttsPayload, model);
+      } catch (e) {
+        lastError = "مش متأكد: حصل خطأ في الاتصال بـ Gemini وقت توليد الصوت، جرّب تاني";
+        break;
+      }
+      if (r.ok) {
+        try {
+          done = { audio: core.prepareAudioFromTts(r.data), model: model };
+        } catch (e2) {
+          lastError = e2 && e2.message ? String(e2.message) : "مش متأكد: الصوت ما اتولدش";
+        }
+        break;
+      }
+      const msg = geminiError(r.status, r.data);
+      lastError = ttsErrorFor(r.status, msg, voice, model);
+      if (isModelMissing(r.status, msg)) continue;
+      break;
+    }
+    if (!done) {
+      res.status(502).json({ error: lastError || "مش متأكد: الصوت ما اتولدش" });
+      return;
+    }
+    res.status(200).json({
+      audio: {
+        mimeType: "audio/wav",
+        data: core.bytesToBase64(done.audio.bytes),
+        size_bytes: done.audio.bytes.length,
+        sample_rate: done.audio.sampleRate || null,
+        duration_seconds: typeof done.audio.duration_seconds === "number" ? done.audio.duration_seconds : null
+      },
+      model: done.model,
+      voice: voice
+    });
+    return;
+  }
+
+  // ---- وضع توليد/تعديل صورة: يأخد وصف (وصورة اختيارية) ويرجع صورة ----
+  if (body.mode === "image") {
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt) {
+      res.status(400).json({ error: "اكتب وصف الصورة أو أمر التعديل" });
+      return;
+    }
+    if (prompt.length > core.IMAGE_MAX_CHARS) {
+      res.status(400).json({ error: "الوصف طويل أوي (" + prompt.length + " حرف، الحد " + core.IMAGE_MAX_CHARS + ")" });
+      return;
+    }
+    let sourceImage = null;
+    if (body.image && typeof body.image === "object") {
+      const imgData = typeof body.image.data === "string" ? body.image.data.replace(/\s+/g, "") : "";
+      const imgMime = core.normalizeImageMime(body.image.mimeType);
+      if (!imgData) {
+        res.status(400).json({ error: "الصورة المرفقة فاضية" });
+        return;
+      }
+      if (!core.isSupportedImageType(imgMime)) {
+        res.status(400).json({ error: "نوع الصورة ده مش مدعوم (" + (body.image.mimeType || "بدون نوع") + ") — المسموح PNG أو JPG أو WebP أو GIF" });
+        return;
+      }
+      if (imgData.length > 8000000) {
+        res.status(413).json({ error: "الصورة كبيرة أوي، جرّب صورة أصغر" });
+        return;
+      }
+      sourceImage = { mimeType: imgMime, data: imgData };
+    }
+    const parts = [];
+    if (sourceImage) parts.push({ inlineData: { mimeType: sourceImage.mimeType, data: sourceImage.data } });
+    parts.push({ text: prompt });
+    let lastError = null;
+    let done = null;
+    outer:
+    for (const model of imageModels()) {
+      for (const modalities of [["TEXT", "IMAGE"], ["IMAGE"]]) {
+        let r;
+        try {
+          r = await callGemini(key, {
+            contents: [{ role: "user", parts: parts }],
+            generationConfig: { responseModalities: modalities }
+          }, model);
+        } catch (e) {
+          lastError = "مش متأكد: حصل خطأ في الاتصال بـ Gemini وقت توليد الصورة، جرّب تاني";
+          break outer;
+        }
+        if (r.ok) {
+          try {
+            done = { image: core.prepareImageFromGemini(r.data, model), model: model };
+          } catch (e2) {
+            lastError = e2 && e2.message ? String(e2.message) : "مش متأكد: الصورة ما اتولدتش";
+            if (/^مش مدعوم/.test(lastError)) continue outer;
+          }
+          break outer;
+        }
+        const msg = geminiError(r.status, r.data);
+        lastError = imageErrorFor(r.status, msg, model);
+        if (isModelMissing(r.status, msg)) {
+          continue outer;
+        }
+        if (r.status === 400 && /modalit/i.test(msg) && modalities[0] === "TEXT") {
+          continue;
+        }
+        break outer;
+      }
+    }
+    if (!done) {
+      res.status(502).json({ error: lastError || "مش متأكد: الصورة ما اتولدتش" });
+      return;
+    }
+    res.status(200).json({
+      image: {
+        mimeType: done.image.mimeType,
+        data: done.image.data_base64,
+        size_bytes: done.image.bytes.length
+      },
+      model: done.model,
+      edited: !!sourceImage,
+      prompt: prompt
+    });
     return;
   }
 
@@ -147,10 +339,13 @@ module.exports = async function handler(req, res) {
     const toolCalls = [];
     parts.forEach(function (p) {
       if (p && p.functionCall && typeof p.functionCall.name === "string") {
-        toolCalls.push({
+        const tc = {
           name: p.functionCall.name,
           args: p.functionCall.args && typeof p.functionCall.args === "object" ? p.functionCall.args : {}
-        });
+        };
+        if (typeof p.functionCall.id === "string" && p.functionCall.id) tc.id = p.functionCall.id;
+        if (typeof p.thoughtSignature === "string" && p.thoughtSignature) tc.thoughtSignature = p.thoughtSignature;
+        toolCalls.push(tc);
       }
     });
 
