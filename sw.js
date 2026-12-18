@@ -1,7 +1,7 @@
 // تكنو — service worker بسيط: كاش للواجهة والأصول الثابتة، ومن غير أي كاش للشات.
 // لو غيّرت index.html أو الأيقونات، غيّر رقم النسخة تحت عشان التحديث يوصل للناس.
 
-const VERSION = 'techno-v7';
+const VERSION = 'techno-v8';
 const SHELL = [
   '/',
   '/index.html',

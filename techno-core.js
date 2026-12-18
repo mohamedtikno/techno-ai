@@ -1264,6 +1264,37 @@
       return copy;
     }
 
+    // Gemini 3 بيرفض أي functionCall قديم من غير thoughtSignature، فبنستبدل
+    // النداء وردّه بجزء نص عادي قصير بدل ما نبعته كأجزاء functionCall/functionResponse.
+    var pendingCalls = [];
+    function oneLine(text, n) {
+      return truncate(String(text == null ? "" : text).replace(/\s+/g, " ").trim(), n || 200);
+    }
+    function isSigned(m) {
+      return typeof m.thoughtSignature === "string" && m.thoughtSignature.trim() !== "";
+    }
+    function takePendingCall(m) {
+      var rid = typeof m.id === "string" ? m.id : "";
+      var idx = -1, i;
+      if (rid) {
+        for (i = 0; i < pendingCalls.length; i++) {
+          if (pendingCalls[i].id === rid && pendingCalls[i].name === m.name) { idx = i; break; }
+        }
+      }
+      if (idx < 0) {
+        for (i = 0; i < pendingCalls.length; i++) {
+          if (pendingCalls[i].name === m.name && !pendingCalls[i].id) { idx = i; break; }
+        }
+      }
+      if (idx < 0) {
+        for (i = 0; i < pendingCalls.length; i++) {
+          if (pendingCalls[i].name === m.name) { idx = i; break; }
+        }
+      }
+      if (idx < 0) return null;
+      return pendingCalls.splice(idx, 1)[0];
+    }
+
     list.forEach(function (m) {
       if (m.role === "user") {
         if (m.image && typeof m.image === "object" && typeof m.image.data === "string" && m.image.data && m.image.mimeType) {
@@ -1276,19 +1307,39 @@
         if (a) pushPart("model", { text: a });
       } else if (m.role === "tool_call") {
         if (typeof m.name === "string" && m.name) {
-          var fc = {
+          var signed = isSigned(m);
+          pendingCalls.push({
             name: m.name,
-            args: (m.args && typeof m.args === "object") ? m.args : {}
-          };
-          if (typeof m.id === "string" && m.id) fc.id = m.id;
-          var fcPart = { functionCall: fc };
-          if (typeof m.thoughtSignature === "string" && m.thoughtSignature) {
-            fcPart.thoughtSignature = m.thoughtSignature;
+            id: typeof m.id === "string" ? m.id : "",
+            signed: signed
+          });
+          if (signed) {
+            var fc = {
+              name: m.name,
+              args: (m.args && typeof m.args === "object") ? m.args : {}
+            };
+            if (typeof m.id === "string" && m.id) fc.id = m.id;
+            pushPart("model", { functionCall: fc, thoughtSignature: m.thoughtSignature });
+          } else {
+            // استدعاء من محادثة قديمة من غير توقيع: بنبعته كنص عادي بس
+            pushPart("model", { text: "[أداة " + m.name + ": استدعاء من محادثة قديمة من غير توقيع]" });
           }
-          pushPart("model", fcPart);
         }
       } else if (m.role === "tool_result") {
         if (typeof m.name === "string" && m.name) {
+          var match = takePendingCall(m);
+          if (!match || !match.signed) {
+            // رد أداة قديم (أو من غير استدعاء مطابق): بنبعته كنص عادي قصير
+            var legacySummary;
+            if (m.ok === false) {
+              legacySummary = "فشل: " + ((m.result && m.result.error) ? m.result.error : (m.summary || "التنفيذ مشي كده"));
+            } else {
+              legacySummary = summarizeResult(m.name, m.result) || (m.summary || "");
+            }
+            if (!legacySummary) legacySummary = "تم التنفيذ";
+            pushPart("user", { text: "[نتيجة أداة " + m.name + ": " + oneLine(legacySummary, 200) + "]" });
+            return;
+          }
           var response;
           if (m.ok === false) {
             var err = m.result && m.result.error ? m.result.error : "التنفيذ مشي كده";
