@@ -300,7 +300,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // ---- وضع الشات العادي (مع أدوات) ----
+  // ---- وضع الشات العادي (مع أدوات + وضع محادثة اختياري) ----
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const memory = body.memory && typeof body.memory === "object" ? body.memory : null;
   const contents = core.buildGeminiContents(messages, { maxEntries: 60 });
@@ -310,57 +310,136 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  // chatMode: سريع (الافتراضي) / تفكير / بحث / كود. بنقبل body.mode كمان لو كان اسم وضع.
+  const rawMode = body.chatMode !== undefined && body.chatMode !== null && body.chatMode !== ""
+    ? body.chatMode
+    : (core.isChatMode(body.mode) ? body.mode : "fast");
+  const chatMode = core.normalizeChatMode(rawMode);
+
   const memoryBlock = core.formatMemoryForPrompt(memory);
-  const systemText = memoryBlock ? SYSTEM + "\n\n" + memoryBlock : SYSTEM;
+  const promptParts = [SYSTEM];
+  const modePrompt = core.chatModePrompt(chatMode);
+  if (modePrompt) promptParts.push(modePrompt);
+  if (memoryBlock) promptParts.push(memoryBlock);
+  const systemText = promptParts.join("\n\n");
 
-  const payload = {
-    systemInstruction: { parts: [{ text: systemText }] },
-    contents: contents,
-    tools: [{ functionDeclarations: core.TOOL_DECLARATIONS }],
-    generationConfig: { temperature: 0.7, maxOutputTokens: 4096 }
-  };
-
-  try {
-    const { ok, status, data } = await callGemini(key, payload);
-    if (!ok) {
-      res.status(502).json({ error: geminiError(status, data) });
-      return;
-    }
-
-    const cand = data.candidates && data.candidates[0];
-    if (!cand) {
-      const blocked = data && data.promptFeedback && data.promptFeedback.blockReason;
-      res.status(502).json({ error: blocked ? "الموديل رفض الرد على الرسالة دي" : "الموديل رجع رد فاضي، جرّب تاني" });
-      return;
-    }
-
-    const parts = (cand.content && cand.content.parts) || [];
-    const text = parts.map(function (p) { return p && typeof p.text === "string" ? p.text : ""; }).join("").trim();
-    const toolCalls = [];
-    parts.forEach(function (p) {
-      if (p && p.functionCall && typeof p.functionCall.name === "string") {
-        const tc = {
-          name: p.functionCall.name,
-          args: p.functionCall.args && typeof p.functionCall.args === "object" ? p.functionCall.args : {}
-        };
-        if (typeof p.functionCall.id === "string" && p.functionCall.id) tc.id = p.functionCall.id;
-        if (typeof p.thoughtSignature === "string" && p.thoughtSignature) tc.thoughtSignature = p.thoughtSignature;
-        toolCalls.push(tc);
-      }
-    });
-
-    if (toolCalls.length) {
-      res.status(200).json({ reply: text, toolCalls: toolCalls });
-      return;
-    }
-
-    if (!text) {
-      res.status(502).json({ error: "الموديل رجع رد فاضي، جرّب تاني" });
-      return;
-    }
-
-    res.status(200).json({ reply: text });
-  } catch (e) {
-    res.status(502).json({ error: "حصل خطأ في الاتصال، جرّب تاني" });
+  function chatPayload(tools) {
+    return {
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: contents,
+      tools: tools,
+      generationConfig: { temperature: 0.7, maxOutputTokens: 4096 }
+    };
   }
+
+  const toolPayload = chatPayload([{ functionDeclarations: core.TOOL_DECLARATIONS }]);
+
+  async function safeCall(payload) {
+    try {
+      return await callGemini(key, payload);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  let result = null;
+  let searchState = null;
+  let notice = "";
+
+  if (chatMode === "search") {
+    // بحث جوجل (Google Search grounding): بنجرب أكتر من شكل للأداة.
+    const attempts = [
+      [{ google_search: {} }, { functionDeclarations: core.TOOL_DECLARATIONS }],
+      [{ google_search: {} }],
+      [{ google_search_retrieval: {} }]
+    ];
+    let searchWorked = false;
+    for (let i = 0; i < attempts.length; i++) {
+      const r = await safeCall(chatPayload(attempts[i]));
+      if (!r) { res.status(502).json({ error: "حصل خطأ في الاتصال، جرّب تاني" }); return; }
+      if (r.ok) {
+        result = r;
+        searchWorked = true;
+        const cand0 = r.data && r.data.candidates && r.data.candidates[0];
+        const gm = cand0 && cand0.groundingMetadata && typeof cand0.groundingMetadata === "object" ? cand0.groundingMetadata : null;
+        const queries = gm && Array.isArray(gm.webSearchQueries)
+          ? gm.webSearchQueries.filter(function (q) { return typeof q === "string"; }).slice(0, 5)
+          : [];
+        const chunks = gm && Array.isArray(gm.groundingChunks) ? gm.groundingChunks : [];
+        searchState = { supported: true, used: !!(gm && (queries.length || chunks.length)), queries: queries };
+        break;
+      }
+      const msg = geminiError(r.status, r.data);
+      const toolOrModelProblem =
+        r.status === 400 || r.status === 403 || r.status === 404 ||
+        /google.?search|grounding|unknown name|invalid.*tool|tool.*not supported|not supported.*tool/i.test(msg);
+      if (!toolOrModelProblem) {
+        res.status(502).json({ error: msg });
+        return;
+      }
+      result = r;
+    }
+    if (!searchWorked) {
+      // البحث مش متاح → «مش مدعوم» + الرد العادي من غير بحث
+      const fallback = await safeCall(toolPayload);
+      if (!fallback) { res.status(502).json({ error: "حصل خطأ في الاتصال، جرّب تاني" }); return; }
+      result = fallback;
+      searchState = { supported: false, used: false, queries: [] };
+      notice = "مش مدعوم: البحث في جوجل (Google Search) مش متاح للموديل الحالي، دي إجابة عادية من غير بحث";
+    }
+  } else {
+    result = await safeCall(toolPayload);
+    if (!result) { res.status(502).json({ error: "حصل خطأ في الاتصال، جرّب تاني" }); return; }
+  }
+
+  if (!result.ok) {
+    res.status(502).json({ error: geminiError(result.status, result.data) });
+    return;
+  }
+
+  const data = result.data;
+  const cand = data.candidates && data.candidates[0];
+  if (!cand) {
+    const blocked = data && data.promptFeedback && data.promptFeedback.blockReason;
+    res.status(502).json({ error: blocked ? "الموديل رفض الرد على الرسالة دي" : "الموديل رجع رد فاضي، جرّب تاني" });
+    return;
+  }
+
+  const parts = (cand.content && cand.content.parts) || [];
+  const text = parts.map(function (p) { return p && typeof p.text === "string" ? p.text : ""; }).join("").trim();
+  const toolCalls = [];
+  parts.forEach(function (p) {
+    if (p && p.functionCall && typeof p.functionCall.name === "string") {
+      const tc = {
+        name: p.functionCall.name,
+        args: p.functionCall.args && typeof p.functionCall.args === "object" ? p.functionCall.args : {}
+      };
+      if (typeof p.functionCall.id === "string" && p.functionCall.id) tc.id = p.functionCall.id;
+      if (typeof p.thoughtSignature === "string" && p.thoughtSignature) tc.thoughtSignature = p.thoughtSignature;
+      toolCalls.push(tc);
+    }
+  });
+
+  const extra = { mode: chatMode, modeLabel: core.chatModeLabel(chatMode) };
+  if (searchState) extra.search = searchState;
+  if (notice) extra.notice = notice;
+
+  if (toolCalls.length) {
+    res.status(200).json(Object.assign({ reply: text, toolCalls: toolCalls }, extra));
+    return;
+  }
+
+  if (!text) {
+    res.status(502).json({ error: "الموديل رجع رد فاضي، جرّب تاني" });
+    return;
+  }
+
+  res.status(200).json(Object.assign({ reply: text }, extra));
 };
+
+// تصدير أجزاء مشتركة مع قنوات تانية (بوت تليجرام) — من غير ما تغيّر سلوك الدالة نفسها
+module.exports.SYSTEM = SYSTEM;
+module.exports.AUDIO_TYPES = AUDIO_TYPES;
+module.exports.callGemini = callGemini;
+module.exports.geminiError = geminiError;
+module.exports.partsText = partsText;
