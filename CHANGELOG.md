@@ -1,5 +1,116 @@
 # سجل تغييرات تكنو
 
+## v10 — 19 ديسمبر 2026
+
+### اتضاف
+- **بوت تليجرام (`api/telegram.js`)**: webhook بيرد على تحديثات تليجرام (POST JSON):
+  - رسالة نصية → نفس «تكنو»: نفس `SYSTEM` (مستورد من `api/chat.js` بعد تصديره) وتعليمات الأوضاع من `techno-core.js` وذاكرة كل مستخدم في `tg_memory`.
+  - رسالة صوتية → تنزيل الملف من تليجرام (`getFile` + `/file/bot…`) وتفريغه بـ Gemini بنفس برومبت وضع `transcribe` الموجود.
+  - أزرار الموافقة (`callback_query`): الأدوات اللي ليها أثر (`create_file` و`remember_fact`) بتتخزن في `tg_pending` بحالة `pending` وتتبعت رسالة بأزرار inline «✅ يلا يا تكنو» / «❌ لأ»؛ الزر بينفّذ الأداة على السيرفر (`core.runApprovedTool`) ويقفل الطلب (`done` / `error` / `rejected`)، و`create_file` بيتبعت كمستند عبر `sendDocument`.
+  - الأدوات المتاحة على السيرفر: `get_datetime`، `calculate`، `convert_units`، `wikipedia_lookup`، `remember_fact`، `create_file` (اللي بلا أثر بتتنفذ فورًا وترجع للموديل).
+  - أوامر: `/start`، `/help`، `/mode`، و`/fast` `/think` `/search` `/code` (الوضع بيتحفظ في `tg_users.mode`).
+  - حماية: `WEBHOOK_SECRET` اختياري (هيدر `X-Telegram-Bot-Api-Secret-Token`)، حد يومي 40 رسالة لكل مستخدم (`TELEGRAM_DAILY_LIMIT`) برسالة عربية، رفض الرسائل الأطول من 4000 حرف (`TELEGRAM_MAX_CHARS`)، مهلة لكل نداء خارجي (`TELEGRAM_TIMEOUT_MS`) وتسجيل الأخطاء في `console.error`.
+  - اتصال سوبابيز REST بـ `fetch` بس (من غير مكتبات): `TELEGRAM_BOT_TOKEN` و`WEBHOOK_SECRET` و`GEMINI_API_KEY` و`SUPABASE_URL` و`SUPABASE_SERVICE_ROLE_KEY` من متغيرات البيئة.
+- **`supabase/sql/telegram.sql`**: جداول `tg_users` (chat_id bigint pk, name, mode, created_at)، `tg_messages` (id, chat_id, role, content jsonb, created_at)، `tg_memory` (chat_id, key, value, updated_at, unique(chat_id,key))، `tg_pending` (id, chat_id, tool, args jsonb, created_at, status) — كلهم RLS مفعّل من غير أي سياسات، والوصول من السيرفر بمفتاح service role فقط.
+- **`api/chat.js`**: تصدير `SYSTEM` و`AUDIO_TYPES` و`callGemini` و`geminiError` و`partsText` عشان البوت يستخدم نفس النصوص من غير تكرار.
+- **`README.md`**: قسم «بوت تليجرام (v10)» فيه خطوات BotFather والتوكن، وتشغيل `supabase/sql/telegram.sql`، ولينك `setWebhook` للتشغيل مرة واحدة من المتصفح، ولينك `deleteWebhook`.
+- **`sw.js`**: نسخة الكاش بقت `techno-v10`.
+
+### اختبارات
+- 18 اختبار جديد للبوت بطلبات تليجرام وهمية: التحقق من `WEBHOOK_SECRET` (401/200)، المفاتيح الناقصة (500)، رسالة نصية كاملة، تنفيذ `calculate` على السيرفر، تخزين `create_file` كطلب معلّق وأزرار الموافقة، تنفيذ الموافقة وإرسال المستند، الرفض، حفظ `remember_fact` في `tg_memory`، الرسالة الصوتية وتفريغها، الحد اليومي، رفض الرسالة الطويلة، المهلة والتسجيل في console، أمر `/mode`، callback غلط أو لشات تاني، وتحديث فاضي/غير JSON — الإجمالي 100 بدل 82.
+
+### لسه زي ما هو
+- مفيش نشر ولا رفع على GitHub في التغيير ده. البوت محتاج `TELEGRAM_BOT_TOKEN` من BotFather وتشغيل `supabase/sql/telegram.sql` وفتح لينك `setWebhook` مرة واحدة.
+
+## v9 — 19 ديسمبر 2026
+
+### اتضاف
+- **أوضاع الشات (زي تطبيق osaid)**: زر/شريط أوضاع فوق خانة الإرسال فيه 4 أوضاع — **سريع** (الافتراضي)، **تفكير**، **بحث**، **كود**:
+  - `techno-core.js`: `CHAT_MODES` و`CHAT_MODE_PROMPTS` و`isChatMode` و`normalizeChatMode` و`chatModeLabel` و`chatModePrompt`. تعليمات «تفكير» بتطلب تحليل خطوة بخطوة قبل الرد، و«كود» بتطلب كود كامل جاهز للتشغيل في بلوكات ``` مع نصائح، و«بحث» بتطلب استخدام Google Search grounding.
+  - `api/chat.js`: بيقرا `chatMode` مع الرسالة (وبيقبل `mode` كمان لو كان اسم وضع)، وبيضيف تعليمات الوضع لتعليمات النظام، وبيرجّع `mode` و`modeLabel` مع كل رد. في وضع **بحث** بيجرّب أداة `google_search` (مع الأدوات وبعدها لوحدها) وبعدها `google_search_retrieval`؛ لو كلهم مش مدعومين للموديل بيرجع **«مش مدعوم: …»** في `notice` ويرد رد عادي من غير بحث، ولو البحث اشتغل بيرجع `search: { supported, used, queries }` من `groundingMetadata`.
+  - `index.html`: شريط `#modeBar` فيه أزرار `.mode-chip` بـ `data-mode="fast|think|search|code"`، ومؤشر الوضع في الهيدر `#modeBadge` («الوضع: …»)، وتاج صغير على كل رد بيقول الوضع اللي اترد بيه، وملاحظة «مش مدعوم» فوق الرد لو البحث مش متاح. الاختيار بيتحفظ في `localStorage` بمفتاح `techno-mode-v1` وبيتبعت `chatMode` مع كل طلب لـ `/api/chat` (وبيتفضل طول دورة الأدوات في نفس الرسالة).
+- **اختبارات**: 7 اختبارات جديدة (أوضاع النواة، الافتراضي سريع، تفكير وكود في تعليمات النظام ورد السيرفر، بحث Google المدعوم مع groundingMetadata، فشل دمج الأدوات ثم نجاح البحث لوحده، البحث غير المدعوم → «مش مدعوم» + رد عادي، وعناصر الواجهة والحفظ في localStorage) — الإجمالي 82 بدل 75.
+- `sw.js`: نسخة الكاش بقت `techno-v9`.
+- `README.md`: قسم «الجديد في v9».
+
+### لسه زي ما هو
+- مفيش نشر ولا رفع على GitHub في التغيير ده.
+
+## v8 — 17 ديسمبر 2026
+
+### اتصلح
+- **Gemini 3 والمحادثات القديمة**: `buildGeminiContents` في `techno-core.js` بقى بيتعامل مع أي `tool_call` محفوظ من غير `thoughtSignature` (محادثات اتعملت قبل إصلاح v6):
+  - النداء نفسه **مش** بيتبعت للموديل كجزء `functionCall`؛ بيتحول لجزء نص عادي قصير في دور الموديل (`[أداة wikipedia_lookup: استدعاء من محادثة قديمة من غير توقيع]`).
+  - رد الأداة المطابق **مش** بيتبعت كجزء `functionResponse`؛ بيتحول لجزء نص عادي قصير في دور المستخدم فيه ملخص النتيجة (`[نتيجة أداة calculate: 2+2 = 4]`) أو سبب الفشل لو الأداة فشلت.
+  - الردود اللي من غير استدعاء مطابق (قديمة أو مقصوصة) بتتبعت كنص برضه، والـ `thoughtSignature` الفاضي أو المسافات بيتعامل معاه كإنه مش موجود.
+  - النداءات الموقّعة الجديدة زي ما هي: `functionCall` بـ `thoughtSignature` و`functionResponse` بـ `id`، والخليط بين موقّع وقديم في نفس المحادثة شغال.
+  - كده المحادثات القديمة بتكمل من غير خطأ «Function call is missing a thought_signature in functionCall parts».
+- **اختبارات**: تحديث اختبارات بناء المحتوى لتستخدم استدعاءات موقّعة، واختبار جديد لحالة الـ tool_call القديم من غير signature (قديم بدون id، وفيه id، وفاشل، وخليط موقّع وقديم، وsignature فاضي) — الإجمالي 75 بدل 74.
+- `sw.js`: نسخة الكاش بقت `techno-v8`.
+
+### لسه زي ما هو
+- مفيش نشر ولا رفع على GitHub في التغيير ده.
+
+## v7 — 17 ديسمبر 2026
+
+### اتضاف
+- **حسابات ومزامنة عبر Supabase**:
+  - `supabase/schema.sql`: جداول `profiles` (user_id → auth.users)، `memories` (مفتاح/قيمة مع unique على user_id+key)، `chats`، `messages` (content jsonb)، كلهم RLS مفعّل وسياسات select/insert/update/delete بشرط `auth.uid() = user_id`، trigger `on_auth_user_created` بينشئ profile عند التسجيل، ودالة `delete_own_account()` بتمسح بيانات المستخدم وحسابه.
+  - `index.html`: تكامل supabase-js من CDN، ثوابت `SUPABASE_URL` و`SUPABASE_PUBLISHABLE_KEY` (مفتاح publishable آمن، من غير أي مفتاح سري)، زر «حسابي» بلوحة فيها تسجيل حساب جديد/دخول بكلمة السر/لينك دخول على البريد (OTP)، مزامنة المحادثات والذاكرة مع الجداول لما تكون مسجل (وتفتح على أي جهاز)، والوضع المحلي زي ما هو لما مش مسجل، وأزرار خروج/حذف حسابي.
+  - دوال مساعدة خالصة في `techno-core.js`: `normalizeEmail`، `isValidEmail`، `memoryToRows`، `rowsToMemory`، `mergeMemory`، `historyToMessageRows`، `rowsToHistory`، `chatTitleFromHistory`، `isAdminEmail`، `parseContentRangeTotal`، `aggregateAdminSummary`.
+- **لوحة متابعة للمالك**:
+  - `api/admin.js`: بيتحقق من توكن المستخدم عبر Supabase Auth ويقارن بريده بـ `ADMIN_EMAIL`، وبعدها يستعمل `SUPABASE_SERVICE_ROLE_KEY` (أو `SUPABASE_SECRET_KEY`) من متغيرات البيئة ويجمع أعداد المستخدمين والمحادثات والرسائل وآخر نشاط لكل مستخدم — المفتاح السري مش بيظهر في أي رد.
+  - `dashboard.html`: صفحة عربية بسيطة RTL بتسجيل دخول وبتحمي نفسها بالبريد؛ بتعرض الإجماليات وجدول المستخدمين، ولو حد غير المالك دخل بتقول «الصفحة دي لصاحب الحساب بس».
+- **اختبارات**: 10 اختبارات جديدة (دوال المزامنة، تجميع الملخص، `api/admin.js` بـ fetch وهمي 401/403/500/502/نجاح، فحص SQL، فحص index.html وdashboard.html، وREADME) — الإجمالي 74 بدل 64.
+- `sw.js`: نسخة الكاش بقت `techno-v7`، والكاش بيعمل `/index.html` بس من صفحات التنقل (مش هيغطي dashboard.html).
+- `README.md`: خطوات تشغيل `schema.sql` وإعداد المصادقة وإضافة `SUPABASE_SERVICE_ROLE_KEY` و`ADMIN_EMAIL` على Vercel.
+
+### لسه زي ما هو
+- مفيش نشر ولا رفع على GitHub في التغيير ده.
+
+## v6 — 17 ديسمبر 2026
+
+### اتضاف
+- **ملف صوتي من نص (`create_audio`)**:
+  - أداة جديدة في `techno-core.js` تاخد نص (عربي أو أي لغة) واسم صوت اختياري، وتولّد WAV عن طريق Gemini TTS بنفس `GEMINI_API_KEY` — موديل `gemini-2.5-flash-preview-tts` (أو `GEMINI_TTS_MODEL`) مع `responseModalities: ["AUDIO"]` و`speechConfig` (الافتراضي `Kore`). بتنفذ بس بعد «يلا يا تكنو».
+  - `api/chat.js`: وضع `tts` جديد بيلف PCM 16-bit اللي Gemini بيرجّعه في هيدر WAV قياسي (`pcm16ToWav`) ويرجّع base64 + الحجم + المدة. لو النموذج مش موجود أو الصوت/النموذج مش مدعوم أو مفيش صوت رجع، بيرجّع رسالة «مش مدعوم» أو «مش متأكد» صريحة مش نتيجة مختلقة.
+  - `index.html`: التنزيل بيدعم البايتات (Blob)، وزر «نزّل الصوت تاني» في بطاقة الموافقة وملاحظة الأداة. سطر التحقق بيقول اسم الملف وحجمه.
+- **صورة من وصف (`create_image`)**:
+  - أداة جديدة تولّد صورة بـ `gemini-2.5-flash-image` (أو `GEMINI_IMAGE_MODEL`) وتنزّلها وتعرضها في الشات بعد الموافقة، و`index.html` بيعرضها جوه بطاقة التنفيذ وملاحظة الأداة، مع زر «نزّل الصورة تاني» وسطر تحقق باسم الملف وحجمه.
+  - وضع `image` في `api/chat.js` بيجرّب أكتر من موديل صور لو الموديل مش موجود، وبيرجّع «مش مدعوم» صريحة لو الموديل مش بيدعم الصور أو مردّش بصورة.
+- **إرفاق صورة وتعديلها**:
+  - زر 🖼️ في الشات مع معاينة للصورة المرفقة (PNG/JPG/WebP/GIF حتى 4 ميجا)؛ بتتحول base64 وتتبعت مع الرسالة لـ Gemini كـ `inlineData`، والموديل بينادي `create_image` مع `edit_attached: true` وأمر التعديل، والنتيجة صورة معدلة تتعرض وتنزل.
+  - الصور الكبيرة مش بتتخزن كاملة في `localStorage` عشان المحادثة ما تتخربش.
+- **إصلاح thought signature لموديلات Gemini 3**:
+  - `api/chat.js` بقى يرجّع `thoughtSignature` و`id` مع كل toolCall، والواجهة بتخزنهم مع استدعاء الأداة.
+  - `buildGeminiContents` بيبني `functionCall` parts ومعاها `thoughtSignature` (لو موجود) و`functionResponse` بالـ `name` والـ `id` (لو موجود)، وبيرتب النداءات المتوازية قبل ردودها. لو الموديل مش بيرجّع signature بتتجاهل بهدوء.
+- **اختبارات**: 12 اختبار جديد (الصوت، الصور، الصورة المرفقة، thoughtSignature) — الإجمالي 64 بدل 52.
+- `sw.js`: نسخة الكاش بقت `techno-v6`.
+
+### اتغير
+- `README.md`: قسم «الجديد في v6» ورقم عدد الاختبارات.
+
+### لسه زي ما هو
+- مفيش نشر ولا رفع على GitHub في التغيير ده.
+
+## v5 — 17 ديسمبر 2026
+
+### اتضاف
+- **عرض الكود في الردود** (`techno-core.js` + `index.html`):
+  - `Core.parseReplySegments(text)` بتقطّع رد تكنو لقطع: نص عادي وكتل كود بين ``` (مع أو من غير لغة الكود)، و`Core.plainReplyText(text)` بترجع النص من غير الكود لزر «اسمع».
+  - أي كتلة كود بتتعرض في بلوك LTR (`dir="ltr"` + `unicode-bidi:isolate`) بخط monospace، بسكرول أفقي جوا البلوك (`overflow-x:auto`) وتنسيق `white-space:pre` من غير ما الكود يقلب أو يتلخبط في واجهة الـRTL، وفوق كل بلوك اسم اللغة وزر «نسخ» (بيبقى «✓ اتنسخ») بينسخ الكود زي ما هو.
+  - الردود العادية من غير كود بتفضل زي ما هي، والمحادثات المحفوظة القديمة بتتعرض بنفس الطريقة لما تتعاد قراءتها.
+  - الكود بيتحط بـ `textContent` مش HTML، فمفيش أي حقن أو سكربتات جواه.
+- **تعليمات الموديل**: `api/chat.js` بيطلب من Gemini يحط أي كود في الرد جوه بلوك ``` مع اسم اللغة.
+- **اختبارات**: 3 اختبارات جديدة (تقطيع الكتل، CSS/JS الواجهة، وتجربة DOM وهمية لرسم البلوك وزر النسخ) — الإجمالي 52 بدل 49.
+
+### اتغير
+- `sw.js`: نسخة الكاش بقت `techno-v5`.
+- `README.md`: قسم «الجديد في v5» ورقم عدد الاختبارات.
+
+### لسه زي ما هو
+- مفيش نشر ولا رفع على GitHub في التغيير ده.
+
 ## v4 — 17 ديسمبر 2026
 
 ### اتضاف
