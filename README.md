@@ -64,7 +64,7 @@
 ### 3) اضبط الويب هوك (مرة واحدة من المتصفح)
 افتح اللينك ده في المتصفح (بدّل `<TELEGRAM_BOT_TOKEN>` بالتوكن، و`techno-ai-tau.vercel.app` بدومينك لو مختلف):
 
-`https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=https://techno-ai-tau.vercel.app/api/telegram`
+`https://api.telegram.org/bot9088831764:AAG8Y85wNS9PJEmAt4cDtPQREZNhLcjDbM8/setWebhook?url=https://techno-ai-tau.vercel.app/api/telegram`
 
 ولو ضفت `WEBHOOK_SECRET` زوّد `&secret_token=<WEBHOOK_SECRET>`:
 
